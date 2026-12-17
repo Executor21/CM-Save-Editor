@@ -1,0 +1,374 @@
+/*
+ * The editing session on real saves. CM_TEST_SAVES = a folder of .sav files (default: the project's Saves folder).
+ * Each test opens a save in memory; writes go to a temporary folder, never next to the originals.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { SaveGame, loadSchema, playerRating, ratingContext } from "../lib/cm0102-core/index";
+import { writeSave } from "../lib/cm0102-core/node/io";
+import { Session, ATTRIBUTES } from "../src/core/session";
+
+const DIR = process.env.CM_TEST_SAVES ?? "/mnt/project-files/Saves";
+const schema = loadSchema(JSON.parse(fs.readFileSync(path.join(__dirname, "schema.json"), "utf8")));
+const saves = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => /\.sav$/i.test(f)).map((f) => path.join(DIR, f)) : [];
+const skip = saves.length ? false : "no test saves";
+const first = saves.find((f) => /2001-07-25/.test(f)) ?? saves[0];
+const bytesOf = new Map<string, Uint8Array>();
+const read = (f: string) => { if (!bytesOf.has(f)) bytesOf.set(f, new Uint8Array(fs.readFileSync(f))); return bytesOf.get(f)!; };
+const open = (f = first) => new Session(SaveGame.open(read(f).slice(), schema), f);
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "cmse-"));
+const eq = (a: Uint8Array, b: Uint8Array) => a.length === b.length && Buffer.from(a).equals(Buffer.from(b));
+function partsDiffer(a: SaveGame, b: SaveGame): string[] {
+  const out: string[] = [];
+  for (const p of a.container.realParts()) {
+    if (!b.container.has(p.name)) out.push("+" + p.name);
+    else if (!eq(a.container.read(p.name), b.container.read(p.name))) out.push(p.name);
+  }
+  return out;
+}
+function star(s: Session): number { // the best player of the save: a person with player data and a contract
+  let best = -1, ca = -1;
+  for (let r = 0; r < s.staff.length; r++) {
+    const p = s.staff.link(r, "player", s.player);
+    if (p < 0) continue;
+    const c = s.player.get(p, "current_ability");
+    if (c > ca && s.person(r).contracts.length) { ca = c; best = r; }
+    if (ca >= 190) break;
+  }
+  return best;
+}
+
+test("every save opens and is indexed", { skip }, () => {
+  for (const f of saves) {
+    const s = open(f);
+    const i = s.info();
+    assert.ok(i.people > 1000 && i.players > 1000 && i.clubs > 100, f);
+    assert.deepEqual(i.missing, [], f);
+    assert.ok(s.search("ronaldo").length > 0, f);
+  }
+});
+
+test("an unchanged session writes the same file", { skip }, () => {
+  const s = open();
+  assert.ok(eq(s.save.toBytes(), read(first)));
+  assert.equal(s.dirty, false);
+});
+
+test("a rating edit changes one byte of player.dat, and the game shows that rating", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  const before = s.player.rowBytes(p).slice();
+  const cur = s.person(r).player.attrs.passing.rating;
+  const want = cur === 20 ? 15 : cur + 1;
+  assert.equal(s.apply("t", [s.ratingEdit(p, "passing", want)]), 1);
+  assert.equal(playerRating(schema, "passing", s.player.get(p, "passing"), ratingContext(s.player, p)), want);
+  const after = s.player.rowBytes(p);
+  const diff = [...before].map((b, i) => (b !== after[i] ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(diff, [s.player.field("passing").offset]);
+  const re = SaveGame.open(s.save.toBytes(), schema);
+  assert.deepEqual(partsDiffer(re, SaveGame.open(read(first).slice(), schema)), ["player.dat"]);
+  assert.equal(s.changes().length, 1);
+});
+
+test("a new CA with keepRatings keeps every 1-20 the player shows", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  const shown = (pp: number) => ATTRIBUTES.map((f) => s.person(r).player.attrs[f].rating);
+  const before = shown(p);
+  const ca = s.player.get(p, "current_ability") - 40;
+  s.apply("ca", s.abilityEdits(p, ca, true));
+  assert.equal(s.player.get(p, "current_ability"), ca);
+  const after = shown(p);
+  const off = ATTRIBUTES.filter((f, i) => before[i] !== after[i]);
+  // a rating can be out of reach with a much lower CA: then it is the nearest one; none moves otherwise
+  for (const f of off) { const a = s.person(r).player.attrs[f]; assert.ok(a.rating === a.range[0] || a.rating === a.range[1], f); }
+  assert.ok(off.length <= 2, off.join());
+});
+
+test("a new CA without keepRatings changes only the CA", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  assert.equal(s.apply("ca", s.abilityEdits(p, 150, false)), 1);
+});
+
+test("undo, redo and revert give back the original bytes", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  s.apply("a", [{ t: "player", row: p, field: "potential_ability", value: 200 }]);
+  s.apply("b", [{ t: "staff", row: r, field: "value", value: 123456 }]);
+  s.apply("c", s.balanceEdits(s.staff.get(r, "club"), 50_000_000, true));
+  assert.equal(s.changes().length, 4);   // PA, value, balance, other income or costs
+  s.undo(); s.undo(); s.undo();
+  assert.ok(eq(s.save.toBytes(), read(first)));
+  assert.equal(s.dirty, false);
+  s.redo(); s.redo();
+  assert.equal(s.changes().length, 2);
+  s.revert([s.changes()[0].key]);
+  assert.equal(s.changes().length, 1);
+  s.revert();
+  assert.ok(eq(s.save.toBytes(), read(first)));
+});
+
+test("the balance difference is booked as other income / costs", { skip }, () => {
+  const s = open();
+  const c = s.staff.get(star(s), "club");
+  const f = s.clubView(c).finance;
+  s.apply("up", s.balanceEdits(c, f.balance + 1000, true));
+  assert.equal(s.clubView(c).finance.this_month_other_income, f.this_month_other_income + 1000);
+  s.apply("down", s.balanceEdits(c, f.balance - 500, true));
+  assert.equal(s.clubView(c).finance.this_month_other_costs, f.this_month_other_costs + 1500);
+  assert.equal(s.clubView(c).finance.balance, f.balance - 500);
+});
+
+test("a new date of birth sets the age; a contract end also moves the person's contract end", { skip }, () => {
+  const s = open();
+  const r = star(s);
+  const p = s.person(r);
+  s.apply("born", [{ t: "staff", row: r, field: "born", value: { year: p.born.year - 3, month: p.born.month, day: p.born.day } }]);
+  assert.equal(s.person(r).age, p.age + 3);
+  assert.equal(s.staff.get(r, "age"), p.age + 3);
+  const c = p.contracts.find((x: any) => (x.type_and_flags & 63) !== 6);
+  s.apply("end", [{ t: "contract", row: c.row, field: "end_date", value: { year: 2009, month: 6, day: 30 } }]);
+  assert.equal(s.person(r).contractEnd.text, "30/06/2009");
+  assert.equal(s.person(r).contracts.find((x: any) => x.row === c.row).end_date.text, "30/06/2009");
+});
+
+test("wrong edits are refused and change nothing", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  assert.throws(() => s.apply("x", [{ t: "player", row: p, field: "current_ability", value: 201 }]));
+  assert.throws(() => s.apply("x", [{ t: "staff", row: r, field: "club", value: 1 }]));
+  assert.throws(() => s.apply("x", [{ t: "player", row: p, field: "corners", value: 0 }]));
+  assert.throws(() => s.apply("x", [{ t: "staff", row: r, field: "value", value: 5 }, { t: "staff", row: r, field: "nation", value: -1 }]));
+  assert.throws(() => s.apply("x", [{ t: "club", row: 0, field: "name", value: "x".repeat(60) }]));
+  assert.throws(() => s.apply("x", [{ t: "staff", row: r, field: "born", value: { year: 1980, month: 2, day: 30 } }]));
+  assert.equal(s.dirty, false);
+  assert.ok(eq(s.save.toBytes(), read(first)));
+});
+
+test("a saved file opens with the edits; a Bosman save gets the edited mark, counted", { skip }, () => {
+  const s = open();
+  const dir = tmp();
+  const file = path.join(dir, "out.sav");
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  const c = s.staff.get(r, "club");
+  s.apply("name", [{ t: "club", row: c, field: "name", value: "Edited Club" }]);
+  s.apply("pa", [{ t: "player", row: p, field: "potential_ability", value: 199 }]);
+  const bosman = s.markIfBosman("0.1.0");
+  writeSave(s.save, file);
+  s.saved();
+  assert.equal(s.dirty, false);
+  const back = new Session(SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema), file);
+  assert.equal(back.clubName(c), "Edited Club");
+  assert.equal(back.player.get(p, "potential_ability"), 199);
+  assert.equal(back.save.isEdited, bosman);
+  assert.equal(back.save.container.compressed, s.save.container.compressed);
+  const changed = partsDiffer(back.save, SaveGame.open(read(first).slice(), schema));
+  assert.deepEqual(changed.sort(), ["club.dat", "player.dat", ...(bosman && !s.save.isEdited ? [] : []), ...(bosman ? ["+bosman_edited.dat"] : [])].sort());
+  if (bosman) {
+    back.markIfBosman("0.1.0");
+    const L = back.save.container.read("bosman_edited.dat");
+    assert.equal(new DataView(L.buffer, L.byteOffset).getUint32(40, true), 2);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------- 0.2.0
+test("Max / Min / Random: every attribute moves, one undo step each, ratings follow the rule", { skip }, () => {
+  const s = open();
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  const before = s.person(r).player.attrs;
+  assert.ok(s.apply("max", s.presetEdits(r, "max")) > 0);
+  let a = s.person(r).player.attrs;
+  for (const f of ATTRIBUTES) {
+    const want = f === "injury_proneness" || f === "dirtiness" ? a[f].range[0] : a[f].range[1];
+    assert.equal(a[f].rating, want, `max ${f}`);
+  }
+  assert.equal(s.person(r).character.determination, 20);
+  s.undo();
+  assert.deepEqual(s.person(r).player.attrs, before);
+  s.apply("min", s.presetEdits(r, "min", "technical"));
+  a = s.person(r).player.attrs;
+  assert.equal(a.passing.rating, a.passing.range[0]);
+  assert.equal(a.pace.rating, before.pace.rating, "other groups untouched");
+  s.undo();
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  s.apply("random", s.presetEdits(r, "random", "all", rnd));
+  a = s.person(r).player.attrs;
+  for (const f of ATTRIBUTES) assert.ok(a[f].rating >= 1 && a[f].rating <= 20, f);
+  assert.equal(s.player.get(p, "current_ability"), s.person(r).player.current_ability);
+});
+
+test("likes, club, nation, referee, stadium, fitness, morale: saved and read back", { skip }, () => {
+  const s = open();
+  const dir = tmp(), file = path.join(dir, "out.sav");
+  const r = star(s), p = s.staff.link(r, "player", s.player);
+  const c = s.staff.get(r, "club");
+  const pr = s.person(r).prefs;
+  const other = (c + 1) % 100;
+  const edits: any[] = [
+    { t: "player", row: p, field: "morale", value: 20 },
+    { t: "staff", row: r, field: "caps", value: 77 },
+    { t: "club", row: c, field: "training", value: 20 },
+    { t: "club", row: c, field: "liked_staff", index: 0, value: r },
+    { t: "club", row: c, field: "rival_clubs", index: 2, value: other },
+    { t: "nation", row: s.staff.get(r, "nation"), field: "eu", value: 2 },
+    { t: "nation", row: s.staff.get(r, "nation"), field: "uefa", index: 0, value: 12.5 },
+    { t: "official", row: 0, field: "refereeing", value: 20 },
+    { t: "club_comp", row: 0, field: "level", value: 20 },
+  ];
+  if (pr) edits.push({ t: "prefs", row: pr.row, field: "clubs", index: 0, value: other }, { t: "prefs", row: pr.row, field: "staff", index: 3, value: r });
+  const st = s.clubView(c).stadium;
+  if (st) edits.push({ t: "stadium", row: st.row, field: "capacity", value: 99999 });
+  const fit = s.person(r).fitness;
+  if (fit) edits.push({ t: "fitness", row: fit.row, field: "fitness", value: 5000 });
+  s.apply("many", edits);
+  writeSave(s.save, file);
+  const b = new Session(SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema), file);
+  assert.equal(b.person(r).player.morale, 20);
+  assert.equal(b.person(r).caps, 77);
+  const cv: any = b.clubView(c);
+  assert.equal(cv.training, 20);
+  assert.equal(cv.likedStaff[0].row, r);
+  assert.equal(cv.rivals[2].row, other);
+  assert.equal((b.nationView(b.staff.get(r, "nation")) as any).eu, 2);
+  assert.equal(b.nationView(b.staff.get(r, "nation")).uefa[0], 12.5);
+  assert.equal((b.refereeView(0) as any).refereeing, 20);
+  assert.equal(b.compView(0).level, 20);
+  if (pr) { assert.equal(b.person(r).prefs.clubs[0].row, other); assert.equal(b.person(r).prefs.staff[3].row, r); }
+  if (st) assert.equal(b.clubView(c).stadium.capacity, 99999);
+  if (fit) assert.equal(b.person(r).fitness.fitness, 5000);
+  const changed = partsDiffer(b.save, SaveGame.open(read(first).slice(), schema)).sort();
+  for (const part of changed) assert.ok(["player.dat", "staff.dat", "club.dat", "nation.dat", "officials.dat", "club_comp.dat", "Preferences.dat", "stadium.dat", "injury.dat"].includes(part), part);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("bulk commands on a club and re-signing", { skip }, () => {
+  const s = open();
+  const r = star(s);
+  const c = s.staff.get(r, "club");
+  const people = s.scopePeople({ kind: "club", row: c });
+  assert.ok(people.length > 10 && people.includes(r));
+  const n = s.apply("bulk", s.bulkEdits(people, ["fitness", "morale", "like_club", "contract_1"], false));
+  assert.ok(n > 0);
+  for (const x of people) {
+    const v = s.person(x);
+    if (v.player) assert.equal(v.player.morale, 20);
+    if (v.fitness) assert.equal(v.fitness.condition, 10000);
+    if (v.prefs) assert.ok(v.prefs.clubs.slice(0, 3).some((k: any) => k.row === c) && !v.prefs.clubs.slice(3).some((k: any) => k.row === c));
+  }
+  s.undo();
+  assert.equal(s.dirty, false);
+  const k = s.person(r).contracts.find((x: any) => (x.type_and_flags & 63) !== 6);
+  s.apply("x", [{ t: "contract", row: k.row, field: "leaving_on_free", value: 1 }]);
+  s.apply("resign", s.resignEdits(k.row, { year: 2006, month: 6, day: 30 }, 50000));
+  const v = s.person(r);
+  const k2 = v.contracts.find((x: any) => x.row === k.row);
+  assert.equal(k2.leaving_on_free, 0);
+  assert.equal(k2.end_date.year, 2006);
+  assert.equal(k2.wage, 50000);
+  assert.equal(v.contractEnd.year, 2006);
+});
+
+test("every save opens with the new tables", { skip }, () => {
+  for (const f of saves) {
+    const s = open(f);
+    const r = star(s);
+    const v = s.person(r);
+    assert.ok(v.player && typeof v.player.morale === "number", f);
+    assert.ok(s.referees().length > 100, f);
+    assert.ok(s.nations().some((n) => n.eu), f);
+    assert.ok(s.clubView(s.staff.get(r, "club")).stadium, f);
+  }
+});
+
+test("copy / paste attributes, CSV, validate, competitions, new Custom Commands", { skip }, () => {
+  const s = open();
+  const a = star(s);
+  // another player of the same club, weaker
+  const club = s.staff.get(a, "club");
+  const b = s.scopePeople({ kind: "club", row: club }).find((r) => r !== a)!;
+  const clip = s.copyAttributes(a);
+  const n = s.apply("paste", s.pasteEdits(b, clip, true));
+  assert.ok(n > 0);
+  const pb = s.person(b).player, pa = s.person(a).player;
+  assert.equal(pb.current_ability, pa.current_ability);
+  let same = 0;
+  for (const f of ATTRIBUTES) if (pb.attrs[f].rating === pa.attrs[f].rating) same++;
+  assert.ok(same >= ATTRIBUTES.length - 2, `pasted ratings match (${same}/${ATTRIBUTES.length})`);
+  // CSV: header + one line per player, ";" separated
+  const csv = s.csv([a, b], "players").trim().split("\r\n");
+  assert.equal(csv.length, 3);
+  assert.equal(csv[0].split(";").length, csv[1].split(";").length);
+  // validate: the counts are stable and fixing leaves nothing to fix
+  const v1 = s.validate();
+  if (v1.fixes) { s.apply("fix", v1.edits); assert.equal(s.validate().fixes, 0); }
+  // competitions: every club competition to reputation 20 in one step
+  const rows = s.compRows();
+  assert.ok(rows.club.length > 10);
+  s.apply("comps", s.compAllEdits("club", 20));
+  assert.ok(rows.club.every((r) => s.compView(r, "club").level === 20));
+  // custom commands: only the current person; first team leaves reserves out
+  const one = s.scopePeople({ kind: "person", row: a });
+  assert.deepEqual(one, [a]);
+  const ft = s.scopePeople({ kind: "club", row: club, firstTeam: true }), all = s.scopePeople({ kind: "club", row: club });
+  assert.ok(ft.length <= all.length && ft.length > 0);
+  const staffToo = s.scopePeople({ kind: "club", row: club, everyone: true });
+  assert.ok(staffToo.length > all.length);
+  s.apply("cc", s.bulkEdits([a], ["consistency", "strong_pacey", "reputations", "abilities_200", "happy", "like_manager"], false));
+  const pa2 = s.person(a);
+  assert.equal(pa2.player.attrs.consistency.rating, 20);
+  assert.equal(pa2.player.attrs.pace.rating, 20);
+  assert.equal(pa2.player.world_reputation, 10000);
+  assert.equal(pa2.player.current_ability, 200);
+  assert.ok(pa2.contracts.every((c: any) => (c.type_and_flags & 63) === 6 || (c.happiness >= 0 && c.grievance_flags === 0)));
+  if (pa2.clubManager && pa2.prefs && pa2.clubManager.row !== a) assert.ok(pa2.prefs.staff.slice(0, 3).some((x: any) => x.row === pa2.clubManager.row));
+  // the saved file opens again
+  const dir = tmp();
+  const f = path.join(dir, "t.sav");
+  writeSave(s.save, f);
+  const s2 = new Session(SaveGame.open(new Uint8Array(fs.readFileSync(f)), schema), f);
+  assert.equal(s2.person(a).player.attrs.consistency.rating, 20);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("non-player attributes: 8 are relative to CA, all show 1-20, edits by rating hit the rating", { skip }, () => {
+  for (const f of saves) {
+    const s = open(f);
+    const N = s.nonPlayer!;
+    for (let q = 0; q < N.length; q += 7) {
+      const v = s.nonPlayerView(q);
+      for (const [name, a] of Object.entries<any>(v.attrs)) assert.ok(a.rating >= 0 && a.rating <= 20, `${name} ${a.rating}`);
+    }
+  }
+  const s = open();
+  const N = s.nonPlayer!;
+  let q = 0;
+  while (q < N.length && !(N.get(q, "current_ability") >= 120)) q++;
+  const r = s.npRatingEdit(q, "coaching", 15);
+  s.apply("coaching 15", [r]);
+  assert.equal(s.nonPlayerView(q).attrs.coaching.rating, 15);
+  const before = s.nonPlayerView(q);
+  s.apply("ca", s.npAbilityEdits(q, 60, true));
+  const after = s.nonPlayerView(q);
+  assert.equal(after.current_ability, 60);
+  for (const f of ["coaching", "tactics", "motivating"]) assert.ok(Math.abs(after.attrs[f].rating - before.attrs[f].rating) <= 1 || after.attrs[f].raw === 127, f);
+  s.apply("max", s.presetEdits(s.staffOfNonPlayerRow(q), "max", "staff"));
+  assert.ok(Object.values<any>(s.nonPlayerView(q).attrs).every((a) => a.rating === 20 || (a.relative && a.raw === 127)));
+});
+
+test("terminate: the contract ends the day after the save's date and he leaves on a free", { skip }, () => {
+  const s = open();
+  const a = star(s);
+  s.apply("terminate", s.bulkEdits([a], ["terminate"], false));
+  const g = s.info().gameDate!;
+  const next = new Date(Date.UTC(g.year, g.month - 1, g.day + 1));
+  const p = s.person(a);
+  const main = p.contracts.find((c: any) => (c.type_and_flags & 63) !== 6);
+  assert.equal(main.leaving_on_free, 1);
+  assert.deepEqual([main.end_date.year, main.end_date.month, main.end_date.day], [next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()]);
+  assert.deepEqual([p.contractEnd.year, p.contractEnd.month, p.contractEnd.day], [main.end_date.year, main.end_date.month, main.end_date.day]);
+});

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>CM Save Editor</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <div class="body">
+    <aside class="listpane" id="listpane"></aside>
+    <main id="main"></main>
+  </div>
+  <footer class="status" id="status"></footer>
+</div>
+<div id="busy" class="busy hidden"><div class="spinner"></div><div id="busyText"></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

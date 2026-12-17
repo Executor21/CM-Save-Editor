@@ -1,0 +1,82 @@
+/*
+ * Names for bytes of the save that schema.json leaves as "unknown_*" (or does not describe), found in cm0102.exe 3.9.68
+ * and checked on real saves (see the notes at each one). A table is "extended": the same rows and bytes as the core's
+ * table, with these extra fields laid over them, so a change through either is the same change.
+ */
+import { SaveGame, Table, Field, FieldType, RecordLayout } from "../../lib/cm0102-core/index";
+
+type Extra = [name: string, offset: number, type: FieldType, count?: number];
+const SIZE: Record<string, number> = { text: 26,  u8: 1, s8: 1, s16: 2, u16: 2, s32: 4, u32: 4, link: 4, f32: 4, f64: 8, s64: 8, date: 8 };
+
+/** The non-playing staff attributes of nonplayer.dat +14 (21 bytes, 0-20), in their order (as CM Database Tool) */
+export const NP_ATTRIBUTES = ["attacking", "business", "coaching", "coaching_gks", "coaching_technique", "directness", "discipline",
+  "free_roles", "interference", "judgement", "judging_potential", "man_handling", "marking_np", "motivating", "offside",
+  "patience", "physiotherapy", "pressing", "resources", "tactics", "youngsters"];
+
+/**
+ * In a save (not in the database) 8 of them are stored relative to the person's CA as s8, like the players' 18:
+ * the game converts them when a new game starts and shows them with non_player_attribute_rating (cm0102.exe 0x544410,
+ * the players' formula with the non-player's CA). Checked on the 4 test saves: these 8 hold -95..125, the other 13 0..20.
+ */
+export const NP_RELATIVE = new Set(["coaching", "coaching_gks", "judgement", "judging_potential", "man_handling", "motivating", "physiotherapy", "tactics"]);
+
+/** Referee attributes, officials.dat +36..+42 (names per Bosman Edition 0.8.9: 40 refereeing, 41 running line) */
+export const REF_ATTRIBUTES = ["allowing_flow", "discipline", "unknown_38", "unknown_39", "refereeing", "running_line", "unknown_42"];
+
+export const EXTRAS: Record<string, Extra[]> = {
+  // staff +34/+35: international caps and goals (0-255)
+  staff: [["caps", 34, "u8"], ["international_goals", 35, "u8"]],
+  // player +69: morale 1-20 (cm0102.exe staff_adjust_morale 0x544710 reads [player+0x45])
+  player: [["morale", 69, "u8"]],
+  non_player: NP_ATTRIBUTES.map((n, i): Extra => [n, 14 + i, NP_RELATIVE.has(n) ? "s8" : "u8"]),
+  club: [
+    ["last_position", 95, "u8"], ["professional_status", 100, "u8"], ["own_stadium", 109, "u8"], ["attendance", 115, "s32"], ["min_attendance", 119, "s32"],
+    ["max_attendance", 123, "s32"], ["training", 127, "u8"], ["plc", 130, "u8"],
+    ["liked_staff", 155, "link", 6],   // 3 favoured + 3 disliked staff (as staff_09b)
+    ["rival_clubs", 179, "link", 3],
+  ],
+  nation: [
+    ["development", 126, "u8"], ["eu", 127, "u8"], ["importance", 132, "u8"], ["league_standard", 133, "u8"],
+    ["reputation", 142, "s16"], ["uefa", 224, "f64", 6],
+  ],
+  official: [
+    ["born", 12, "date"], ["current_ability", 30, "s16"], ["potential_ability", 32, "s16"], ["reputation", 34, "s16"],
+    ...REF_ATTRIBUTES.map((n, i): Extra => [n, 36 + i, "u8"]),
+  ],
+  // staff_comp (awards): short name 56 (as club_comp), reputation 0-20 at 99 (0 in most awards; Graeme Kelly's editor shows it as "Reputation (1-20)")
+  staff_comp: [["short_name", 56, "text"], ["reputation", 99, "u8"]],
+  // city +51: attraction 0-20 (as CM Database Tool's Cities tab)
+  city: [["attraction", 51, "u8"]],
+  stadium: [["capacity", 60, "s32"], ["seating", 64, "s32"], ["expansion", 68, "s32"], ["roof", 76, "u8"], ["heating", 77, "u8"]],
+};
+
+export function extend(t: Table, extras: Extra[] = EXTRAS[t.name] ?? []): Table {
+  if (!extras.length) return t;
+  const fields: Field[] = [...t.layout.fields];
+  for (const [name, offset, type, count] of extras) {
+    if (t.layout.byName.has(name)) continue;
+    fields.push({ name, offset, type, size: SIZE[type], count: count ?? 1 });
+  }
+  const L: RecordLayout = { name: t.layout.name, size: t.layout.size, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+  const x = new Table(t.name, L, t.parts);
+  x.encoding = t.encoding;
+  return x;
+}
+
+/**
+ * injury.dat starts with one 31-byte record for each staff id (cm0102.exe Injury::load 0x62ab00): +8 fitness and +10
+ * match condition (s16, 10000 = 100 %; the shown condition is their product, Injury::get_condition 0x62c590), +14 the
+ * current injury (-1: fit). The injury list follows the records; this editor does not change it.
+ */
+export function fitnessTable(save: SaveGame, staffRows: number): Table | null {
+  if (!save.container.has("injury.dat")) return null;
+  const bytes = save.container.read("injury.dat");
+  if (bytes.length < staffRows * 31) return null;
+  const fields: Field[] = [
+    { name: "fitness", offset: 8, type: "s16", size: 2, count: 1 },
+    { name: "condition", offset: 10, type: "s16", size: 2, count: 1 },
+    { name: "injury", offset: 14, type: "s16", size: 2, count: 1 },
+  ];
+  const L: RecordLayout = { name: "fitness", size: 31, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+  return new Table("fitness", L, [{ name: "injury.dat", bytes, offset: 0, rows: staffRows, onChange: () => save.container.markChanged("injury.dat") }]);
+}

@@ -1,0 +1,56 @@
+{
+  "name": "cm-save-editor",
+  "productName": "CM Save Editor",
+  "version": "0.2.2",
+  "description": "Championship Manager 01/02 and CM 01/02 Bosman Edition saved game editor",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "node scripts/build.mjs test && node --test \"dist-test/*.test.js\"",
+    "start": "npm run build && electron .",
+    "package": "node scripts/build.mjs && electron-builder --win portable --x64",
+    "package32": "node scripts/build.mjs && electron-builder --win portable --ia32"
+  },
+  "license": "MIT",
+  "author": "Executor21",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/node": "^22.20.8",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2",
+    "resedit": "^2.0.3",
+    "typescript": "^5.9.3"
+  },
+  "build": {
+    "appId": "net.executor21.cmsaveeditor",
+    "productName": "CM Save Editor",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "build/app.ico",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "CM Save Editor ${version} ${arch}.exe"
+    },
+    "fileAssociations": [
+      {
+        "ext": "sav",
+        "name": "Championship Manager save",
+        "role": "Editor"
+      }
+    ],
+    "afterPack": "scripts/afterPack.js"
+  }
+}
