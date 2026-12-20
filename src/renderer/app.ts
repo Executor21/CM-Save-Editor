@@ -9,7 +9,8 @@ import { JOBS, CONTRACT_TYPES, SQUAD_STATUS, CLAUSES, Txt } from "../core/labels
 
 declare const cm: {
   pickOpen(title: string): Promise<string | null>;
-  pickSave(title: string, defaultPath: string, csv?: boolean): Promise<string | null>;
+  pickSave(title: string, defaultPath: string, csv?: boolean | "pls"): Promise<string | null>;
+  pickPls(title: string): Promise<string | null>;
   call(fn: string, ...args: unknown[]): Promise<{ ok: boolean; result?: any; error?: string }>;
   show(p: string): Promise<void>;
   version(): Promise<string>;
@@ -23,16 +24,16 @@ declare const cm: {
 // ---------------------------------------------------------------- state
 type Tab = "details" | "attr1" | "attr2" | "contract" | "referees" | "comps";
 type Page = "home" | "changes" | "settings" | "help" | "about" | null;
-type Modal = { kind: "club" | "nation"; row: number } | { kind: "custom" } | { kind: "validate" } | null;
+type Modal = { kind: "club" | "nation"; row: number } | { kind: "custom" } | { kind: "validate" } | { kind: "injuries" } | null;
 type View = any;
 const S: {
   lang: "el" | "en"; settings: any; info: any; state: any; nations: { row: number; name: string; eu: boolean }[]; version: string; cache: Record<string, any>;
-  listMode: "people" | "clubs"; q: string; squad: number; listRows: number[];
+  listMode: "people" | "clubs" | "short"; q: string; short: number[]; shortFrom: string; squad: number; listRows: number[];
   person: number; tab: Tab; sub: Record<string, string>; page: Page; modal: Modal;
   ref: number; refQ: string; comp: Record<string, number>; clipFrom: string | null;
 } = {
   lang: "el", settings: {}, info: null, state: { open: false }, nations: [], version: "", cache: {},
-  listMode: "people", q: "", squad: -1, listRows: [],
+  listMode: "people", q: "", short: [], shortFrom: "", squad: -1, listRows: [],
   person: -1, tab: "details", sub: { attr1: "player", contract: "details", comps: "club" }, page: "home", modal: null,
   ref: -1, refQ: "", comp: { award: -1, club: -1, nation: -1 }, clipFrom: null,
 };
@@ -241,7 +242,9 @@ function onMenu(a: string): void {
     close: closeFile, undo, redo, changes: () => go({ kind: "changes" }), revertAll, back: goBack,
     find: () => setListMode("people", true), "mode:people": () => setListMode("people", true), "mode:clubs": () => setListMode("clubs", true),
     "mode:nations": async () => { const n = await pick("nation", L("Έθνος", "Nation")); if (n !== null && n >= 0) openModal({ kind: "nation", row: n }); },
-    "mode:referees": () => showTab("referees"), "mode:comps": () => showTab("comps"),
+    "mode:short": () => setListMode("short", false), "mode:referees": () => showTab("referees"), "mode:comps": () => showTab("comps"),
+    injuries: () => openModal({ kind: "injuries" }),
+    shortOpen: openShortlist, shortSave: saveShortlist, shortAdd: addToShortlist, shortClear: () => { S.short = []; S.shortFrom = ""; void renderList(); },
     bulk: () => openModal({ kind: "custom" }), validate: () => openModal({ kind: "validate" }),
     settings: () => go({ kind: "settings" }), help: () => go({ kind: "help" }), about: () => go({ kind: "about" }),
   };
@@ -260,7 +263,7 @@ async function setLang(l: "el" | "en"): Promise<void> {
 function showTab(t: Tab): void { S.tab = t; S.page = null; S.modal = null; void renderAll(); }
 
 // ---------------------------------------------------------------- the list on the left (people, or clubs and a club's squad)
-function setListMode(m: "people" | "clubs", focus = false): void {
+function setListMode(m: "people" | "clubs" | "short", focus = false): void {
   S.listMode = m; S.squad = -1; S.q = "";
   void renderList().then(() => { if (focus) { const i = document.querySelector<HTMLInputElement>("#listpane input.search"); i?.focus(); } });
 }
@@ -299,6 +302,12 @@ async function renderList(): Promise<void> {
       for (const h of hits) { rows.push(h.row); add(h.name, [h.pos ?? "", h.club].filter(Boolean).join(" · "), () => selectPerson(h.row), S.person === h.row); }
       count.textContent = hits.length >= 300 ? L("Οι πρώτοι 300 (γράψε περισσότερα)", "First 300 (type more)") : L(`${hits.length} πρόσωπα`, `${hits.length} matching items`);
     } else count.textContent = L("Γράψε όνομα (τουλάχιστον 2 γράμματα).", "Type a name (at least 2 letters).");
+  } else if (S.listMode === "short") {
+    const hits: any[] = S.short.length ? await call("hits", S.short) : [];
+    if (token !== listToken) return;
+    for (const h of hits) { rows.push(h.row); add(h.name, [h.pos ?? "", h.club].filter(Boolean).join(" · "), () => selectPerson(h.row), S.person === h.row); }
+    if (!hits.length) items.appendChild(html(`<p class="hint">${L("Η shortlist είναι άδεια. Άνοιξε ένα .pls (Εργαλεία) ή πρόσθεσε το τρέχον πρόσωπο.", "The shortlist is empty. Open a .pls (Tools) or add the current person.")}</p>`));
+    count.textContent = L(`${hits.length} στη shortlist`, `${hits.length} in the shortlist`) + (S.shortFrom ? ` · ${S.shortFrom}` : "");
   } else if (S.squad >= 0) {
     const people: any[] = await cached(`people:${S.squad}`, () => call("peopleOf", S.squad));
     const clubs: any[] = await cached("clubs:-1", () => call("clubsOf", -1));
@@ -328,7 +337,7 @@ async function renderList(): Promise<void> {
   input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(runSearch, 260); });
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
   const radios = document.createElement("div"); radios.className = "radios";
-  for (const [m, t] of [["people", L("Παίκτες / προσωπικό", "Players/Staff")], ["clubs", L("Σύλλογοι", "Clubs")]] as const) {
+  for (const [m, t] of [["people", L("Παίκτες / προσωπικό", "Players/Staff")], ["clubs", L("Σύλλογοι", "Clubs")], ["short", L("Shortlist", "Shortlist")]] as const) {
     const l = document.createElement("label"); l.className = "chk";
     const r = document.createElement("input"); r.type = "radio"; r.name = "listmode"; r.checked = S.listMode === m;
     r.onchange = () => setListMode(m, true);
@@ -348,7 +357,7 @@ async function renderList(): Promise<void> {
   if (sameList) items.scrollTop = keepScroll;
   if (hadFocus) { input.focus(); if (caret !== null) input.setSelectionRange(caret, caret); }
 }
-function listKey(): string { return `${S.listMode}|${S.q}|${S.squad}`; }
+function listKey(): string { return `${S.listMode}|${S.q}|${S.squad}|${S.listMode === "short" ? S.short.join(",") : ""}`; }
 
 // ---------------------------------------------------------------- open / save
 async function openFile(file?: string | null): Promise<void> {
@@ -395,6 +404,37 @@ async function exportCsv(kind: "players" | "staff"): Promise<void> {
   const f = await cm.pickSave(kind === "players" ? L("Export παικτών σε CSV", "Export players to CSV") : L("Export προσωπικού σε CSV", "Export staff to CSV"), base, true);
   if (!f) return;
   try { await call("exportCsv", f, rows, kind); toast(L("Γράφτηκε: ", "Written: ") + f); } catch (e: any) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- shortlist (.pls)
+async function openShortlist(): Promise<void> {
+  const f = await cm.pickPls(L("Άνοιγμα shortlist (.pls)", "Open a shortlist (.pls)"));
+  if (!f) return;
+  try {
+    const r = await call("importPls", f);
+    S.short = r.rows; S.shortFrom = f.replace(/^.*[\\/]/, "");
+    S.listMode = "short"; S.squad = -1; S.q = "";
+    await renderAll();
+    toast(L(`${r.rows.length} παίκτες από τη λίστα` + (r.missing ? ` (${r.missing} δεν υπάρχουν σε αυτό το save)` : "") + ".", `${r.rows.length} players from the list` + (r.missing ? ` (${r.missing} are not in this save)` : "") + "."), r.rows.length === 0);
+  } catch (e: any) { toast(e.message, true); }
+}
+async function saveShortlist(): Promise<void> {
+  const rows = S.listMode === "short" ? S.short : S.listRows;
+  if (!rows.length) { toast(L("Η λίστα αριστερά είναι άδεια: ψάξε παίκτες ή άνοιξε ρόστερ ή shortlist.", "The list on the left is empty: search for players, open a squad or a shortlist."), true); return; }
+  const base = String(S.state.file).replace(/\.sav$/i, "") + " shortlist.pls";
+  const f = await cm.pickSave(L("Αποθήκευση λίστας ως .pls", "Save the list as .pls"), base, "pls");
+  if (!f) return;
+  try {
+    const r = await call("exportPls", f, rows, !!S.settings.plsInterested);
+    toast(L(`Γράφτηκε: ${f} (${r.players} παίκτες)`, `Written: ${f} (${r.players} players)`));
+  } catch (e: any) { toast(e.message, true); }
+}
+function addToShortlist(): void {
+  if (S.person < 0) { toast(L("Διάλεξε πρώτα ένα πρόσωπο.", "Pick a person first."), true); return; }
+  if (!S.short.includes(S.person)) S.short = [...S.short, S.person];
+  S.shortFrom = S.shortFrom || L("δική σου", "yours");
+  toast(L(`Στη shortlist: ${S.short.length}`, `In the shortlist: ${S.short.length}`));
+  if (S.listMode === "short") void renderList();
 }
 
 // ---------------------------------------------------------------- the right side: a page, or the tabs
@@ -586,11 +626,25 @@ function attr1Tab(p: any, who: string): HTMLElement {
     const bar = document.createElement("div"); bar.className = "presets";
     bar.appendChild(btn(L("Πλήρης φυσική κατάσταση", "Full fitness"), () => edit(`${who}: ${L("πλήρης φυσική κατάσταση", "full fitness")}`, "apply", [
       { t: "fitness", row: fr, field: "fitness", value: 10000 }, { t: "fitness", row: fr, field: "condition", value: 10000 }]), "mini"));
+    const inj = p.fitness.injury;
+    if (inj) bar.appendChild(btn(L("Θεραπεία τραυματισμού", "Heal injury"), () => edit(`${who}: ${L("θεραπεία", "healed")} (${inj.name})`, "heal", [p.row]), "mini"));
+    const mc = p.contracts.find((c: any) => (c.type_and_flags & 63) !== 6);
+    const inRow = mc ? [
+      fld(L("Συνεχόμενοι αγώνες που έπαιξε", "Matches played in a row"), num(mc.played_in_a_row, 0, 255, (v) => set(`${who}: ${L("έπαιξε στη σειρά", "played in a row")}`, "contract", mc.row, "unknown_3f", v)), k("contract", mc.row, "unknown_3f")),
+      fld(L("Συνεχόμενοι αγώνες που έχασε", "Matches missed in a row"), num(mc.missed_in_a_row, 0, 255, (v) => set(`${who}: ${L("έχασε στη σειρά", "missed in a row")}`, "contract", mc.row, "unknown_3e", v)), k("contract", mc.row, "unknown_3e")),
+    ] : [];
+    const days = (n: number) => (n > 0 ? L(`${n} μέρες`, `${n} days`) : L("τελείωσε", "over"));
     d.appendChild(box("Playing Condition", form(1,
       fld(L("Fitness (%)", "Fitness (%)"), pct("fitness"), k("fitness", fr, "fitness")),
       fld(L("Match condition (%)", "Match condition (%)"), pct("condition"), k("fitness", fr, "condition")),
-      fld(L("Τραυματίας", "Injured"), p.fitness.injured ? `<span class="chip bad">${L("Ναι", "Yes")}</span>` : L("Όχι", "No")),
-    ), bar, html(`<p class="hint">${L("Η κατάσταση που δείχνει το παιχνίδι = fitness × match condition. Οι τραυματισμοί δεν αλλάζουν σε αυτή την έκδοση.", "The condition the game shows = fitness × match condition. Injuries cannot be changed in this version.")}</p>`)));
+      fld(L("Τραυματίας", "Injured"), inj ? `<span class="chip bad">${esc(inj.name)}</span>` : L("Όχι", "No")),
+      ...(inj ? [
+        fld(L("Μέχρι να ξαναπροπονηθεί", "Until light training"), days(inj.leftLight)),
+        fld(L("Μέχρι πλήρη φυσική κατάσταση", "Until full fitness"), days(inj.leftFull)),
+        fld(L("Από", "Since"), `${String(inj.started?.day ?? "").padStart(2, "0")}/${String(inj.started?.month ?? "").padStart(2, "0")}/${inj.started?.year ?? ""}`),
+      ] : []),
+      ...inRow,
+    ), bar, html(`<p class="hint">${L("Η κατάσταση που δείχνει το παιχνίδι = fitness × match condition. Η θεραπεία τελειώνει τον τραυματισμό (δεν αλλάζει το fitness). Οι «συνεχόμενοι αγώνες» είναι τα bytes +0x3f / +0x3e του συμβολαίου, όπως τα διαβάζει ο κώδικας του παιχνιδιού μετά από κάθε αγώνα: δεν υπάρχει οθόνη του παιχνιδιού που να τα δείχνει.", "The condition the game shows = fitness × match condition. Heal ends the injury (it does not change fitness). The \"in a row\" counters are bytes +0x3f / +0x3e of the contract, as the game's code updates them after each match; no screen of the game shows them.")}</p>`)));
   }
   return d;
 }
@@ -888,6 +942,9 @@ function settingsView(): HTMLElement {
           "In a save 18 attributes are stored relative to CA. When on, a CA change also moves them so the player shows the same 1-20; when off they shift as they would in the game.")),
       opt("bookBalance", L("Η αλλαγή στο ταμείο γράφεται και στα λοιπά έσοδα/έξοδα του μήνα", "A balance change is also booked as other income/costs this month"),
         L("Έτσι η οικονομική κατάσταση του συλλόγου βγαίνει σωστή.", "So the club's financial report adds up."))),
+    card(L("Shortlist (.pls)", "Shortlist (.pls)"),
+      opt("plsInterested", L("Σημάδι «ενδιαφέρον» στις λίστες που γράφονται", "Mark players as \"interested\" in the lists written"),
+        L("Όπως η αντίστοιχη επιλογή του CM Scout: το παιχνίδι δείχνει τους παίκτες της λίστας ως «ενδιαφέρον».", "Like the same option of CM Scout: the game shows the listed players as \"interested\"."))),
     card(L("Αποθήκευση", "Saving"),
       opt("markBosman", L("Σημάδι «edited save» στα saves του Bosman Edition", "\"Edited save\" mark in Bosman Edition saves"),
         L("Γράφει το μικρό μέρος bosman_edited.dat. Το Bosman Edition το δείχνει στα μηνύματα λάθους, ώστε οι developers του να ξέρουν ότι το save έχει πειραχτεί. Το κανονικό CM 01/02 δεν επηρεάζεται.",
@@ -1092,6 +1149,7 @@ async function renderModal(): Promise<void> {
     if (m.kind === "club") { const c = await call("club", m.row); titleText = `Edit Club: ${c.name}`; body = await editClub(c); }
     else if (m.kind === "nation") { const n = await call("nation", m.row); titleText = `Edit Nation: ${n.name}`; body = editNation(n); }
     else if (m.kind === "custom") { titleText = "Custom Command"; body = await customCommand(); }
+    else if (m.kind === "injuries") { titleText = L("Τραυματίες", "Injuries"); body = await injuriesView(); }
     else { titleText = L("Έλεγχος save (Validate)", "Validate save"); body = await validateView(); }
   } catch (e: any) { body = html(`<div class="msg bad">${esc(e.message)}</div>`); }
   if (S.modal !== m) return;   // changed while loading
@@ -1171,6 +1229,18 @@ async function editClub(c: any): Promise<HTMLElement> {
     }));
     parts.push(box(L("Φανέλες", "Kits"), kit));
   }
+  if (!c.national) {
+    const un: any[] = c.unhappy ?? [];
+    const wrap = document.createElement("div");
+    wrap.appendChild(html(un.length
+      ? `<div class="tbl"><table><thead><tr><th>${L("Όνομα", "Name")}</th><th>${L("Ικανοποίηση", "Happiness")}</th><th>${L("Παράπονα", "Grievances")}</th><th></th></tr></thead><tbody>${un.map((u) => `<tr><td>${esc(u.name)}</td><td class="${u.happiness < 0 ? "old" : ""}">${u.happiness}</td><td>${u.grievances}</td><td>${u.request ? `<span class="chip bad">${L("ζητά μεταγραφή", "wants to leave")}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="msg ok">${L("Κανείς δεν είναι δυσαρεστημένος.", "Nobody is unhappy.")}</div>`));
+    const bar2 = document.createElement("div"); bar2.className = "presets";
+    const clear = btn(L("Κανένα παράπονο σε όλο τον σύλλογο", "Clear all grievances (whole club)"), () => edit(`${who}: ${L("κανένα παράπονο", "grievances cleared")}`, "bulk", { kind: "club", row, everyone: true }, ["happy"]), "mini");
+    clear.disabled = !un.length;
+    bar2.appendChild(clear);
+    parts.push(box(L("Δυσαρέσκεια συλλόγου", "Club unhappiness"), wrap, bar2, html(`<p class="hint">${L("Όσοι έχουν ικανοποίηση κάτω από 0, παράπονα ή αίτημα μεταγραφής στο συμβόλαιό τους με τον σύλλογο. Το κουμπί βάζει ικανοποίηση τουλάχιστον 0 και σβήνει τα παράπονα. Το αίτημα μεταγραφής αλλάζει στο συμβόλαιο του παίκτη.", "People whose contract with the club has happiness below 0, grievances or a transfer request. The button sets happiness to at least 0 and clears the grievances. A transfer request is changed in the player's contract.")}</p>`)));
+  }
   const favS = L("Αγαπημένο πρόσωπο", "Favourite staff"), disS = L("Αντιπαθές πρόσωπο", "Disliked staff"), riv = L("Αντίπαλος", "Rival");
   const ls = (i: number, v: number) => edit(`${who}: ${i < 3 ? favS : disS} ${i % 3 + 1}`, "apply", [{ t: "club", row, field: "liked_staff", index: i, value: v }]);
   const rv = (i: number, v: number) => edit(`${who}: ${riv} ${i + 1}`, "apply", [{ t: "club", row, field: "rival_clubs", index: i, value: v }]);
@@ -1220,7 +1290,7 @@ function editNation(n: any): HTMLElement {
 }
 
 // ---------------------------------------------------------------- Custom Command (many people at once)
-let customScope: { kind: "club" | "nation" | "all"; row?: number } | null = null;
+let customScope: { kind: "club" | "nation" | "all" | "short"; row?: number } | null = null;
 const customPicked = new Set<string>();
 const customOpts = { firstTeam: false, person: false, staff: false };
 const CUSTOM: [string, Txt, boolean?][] = [
@@ -1230,6 +1300,7 @@ const CUSTOM: [string, Txt, boolean?][] = [
   ["injury_free", ["Injury proneness 1", "Set all player's injury proneness to 1"]],
   ["strong_pacey", ["Δυνατοί και γρήγοροι (Strength, Pace, Acceleration 20)", "Make players strong and pacey"]],
   ["fitness", ["Fitness 100%", "Set fitness to 100%"]],
+  ["heal", ["Θεραπεία τραυματισμών (όλοι γίνονται υγιείς)", "Heal injuries (everyone injured is fit again)"]],
   ["reputations", ["Φήμη 10000", "Reputations to 10000"]],
   ["mental", ["Mental attributes στο μέγιστο", "Mental attributes to 20"]],
   ["morale", ["Ηθικό 20", "Set players morale to 20"]],
@@ -1259,9 +1330,9 @@ async function customCommand(): Promise<HTMLElement> {
   if (S.person >= 0) p = await call("person", S.person);
   if (!customScope) customScope = p?.club ? { kind: "club", row: p.club.row } : S.squad >= 0 ? { kind: "club", row: S.squad } : { kind: "all" };
   const clubs: any[] = await cached("clubs:-1", () => call("clubsOf", -1));
-  const scopeSel = sel([[1, L("Σύλλογος", "Club")], [2, L("Εθνικότητα", "Nationality")], [0, L("Όλο το save", "The whole save")]],
-    customScope.kind === "club" ? 1 : customScope.kind === "nation" ? 2 : 0, async (v) => {
-      customScope = v === 0 ? { kind: "all" } : v === 1 ? { kind: "club", row: p?.club?.row ?? S.squad ?? clubs[0]?.row ?? 0 } : { kind: "nation", row: p?.nation ?? S.nations[0]?.row ?? 0 };
+  const scopeSel = sel([[1, L("Σύλλογος", "Club")], [2, L("Εθνικότητα", "Nationality")], [0, L("Όλο το save", "The whole save")], ...(S.short.length ? [[3, `Shortlist (${S.short.length})`] as [number, string]] : [])],
+    customScope.kind === "club" ? 1 : customScope.kind === "nation" ? 2 : customScope.kind === "short" ? 3 : 0, async (v) => {
+      customScope = v === 3 ? { kind: "short" } : v === 0 ? { kind: "all" } : v === 1 ? { kind: "club", row: p?.club?.row ?? S.squad ?? clubs[0]?.row ?? 0 } : { kind: "nation", row: p?.nation ?? S.nations[0]?.row ?? 0 };
       if ((customScope.row ?? 0) < 0) customScope.row = v === 1 ? clubs[0]?.row ?? 0 : S.nations[0]?.row ?? 0;
       await renderModal();
     });
@@ -1269,7 +1340,7 @@ async function customCommand(): Promise<HTMLElement> {
   where.append(scopeSel);
   if (customScope.kind === "club") where.append(slot("club", { value: customScope.row!, row: customScope.row!, name: clubs.find((c) => c.row === customScope!.row)?.name ?? "" }, L("Σύλλογος", "Club"), async (v) => { if (v >= 0) { customScope = { kind: "club", row: v }; await renderModal(); } }));
   if (customScope.kind === "nation") where.append(slot("nation", { value: customScope.row!, row: customScope.row!, name: natName(customScope.row!) }, L("Εθνικότητα", "Nationality"), async (v) => { if (v >= 0) { customScope = { kind: "nation", row: v }; await renderModal(); } }));
-  const scope = () => customOpts.person && S.person >= 0 ? { kind: "person", row: S.person } : { ...customScope, everyone: customOpts.staff, firstTeam: customOpts.firstTeam };
+  const scope = () => customOpts.person && S.person >= 0 ? { kind: "person", row: S.person } : customScope!.kind === "short" ? { kind: "rows", rows: S.short } : { ...customScope, everyone: customOpts.staff, firstTeam: customOpts.firstTeam };
   const count: number = await call("scope", scope());
   const opts = document.createElement("div"); opts.className = "inline wrap";
   const opt = (key: keyof typeof customOpts, label: string, dis = false) => {
@@ -1303,6 +1374,33 @@ async function customCommand(): Promise<HTMLElement> {
   }, "primary"), btn(L("Άκυρο", "Cancel"), closeModal), btn(L("Καθάρισμα επιλογών", "Clear choices"), async () => { customPicked.clear(); await renderModal(); }));
   d.append(box(L("Εντολές", "Commands"), list), row,
     html(`<p class="hint">${L("Όλες οι αλλαγές μπαίνουν στη λίστα αλλαγών και αναιρούνται με ένα Ctrl+Z. Οι «κακές» χαλάνε τους παίκτες.", "Every change goes into the list of changes and one Ctrl+Z undoes them. The \"bad\" ones make players worse.")}</p>`));
+  return d;
+}
+
+// ---------------------------------------------------------------- Injuries
+let injuryClub = -1;
+async function injuriesView(): Promise<HTMLElement> {
+  const d = document.createElement("div");
+  const list: any[] = await call("injuries", injuryClub);
+  const clubs: any[] = await cached("clubs:-1", () => call("clubsOf", -1));
+  const pickClub = document.createElement("div"); pickClub.className = "presets";
+  pickClub.append(sel([[-1, L("Όλοι οι σύλλογοι", "All clubs")], ...(injuryClub >= 0 ? [[injuryClub, clubs.find((c) => c.row === injuryClub)?.name ?? ""] as [number, string]] : [])], injuryClub, async (v) => { injuryClub = v; await renderModal(); }),
+    btn(L("Διάλεξε σύλλογο…", "Pick a club…"), async () => { const c = await pick("club", L("Σύλλογος", "Club")); if (c !== null) { injuryClub = c; await renderModal(); } }, "mini"));
+  const body = list.length
+    ? `<div class="tbl"><table><thead><tr><th>${L("Όνομα", "Name")}</th><th>${L("Σύλλογος", "Club")}</th><th>${L("Τραυματισμός", "Injury")}</th><th>${L("Ξανά προπόνηση", "Light training")}</th><th>${L("Πλήρης κατάσταση", "Full fitness")}</th><th></th></tr></thead><tbody>${list.map((u, i) => `<tr><td><a href="#" data-p="${u.row}">${esc(u.name)}</a></td><td>${esc(u.club)}</td><td>${esc(u.injury.name)}</td><td>${u.injury.leftLight > 0 ? u.injury.leftLight : "–"}</td><td>${u.injury.leftFull > 0 ? u.injury.leftFull : "–"}</td><td><button class="btn mini" data-h="${i}">${L("Θεραπεία", "Heal")}</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="msg ok">${L("Κανείς δεν είναι τραυματίας.", "Nobody is injured.")}</div>`;
+  const t = html(`<div>${body}</div>`);
+  t.querySelectorAll<HTMLAnchorElement>("a[data-p]").forEach((a) => { a.onclick = (e) => { e.preventDefault(); S.tab = "attr1"; S.sub.attr1 = "condition"; selectPerson(Number(a.dataset.p)); }; });
+  t.querySelectorAll<HTMLButtonElement>("button[data-h]").forEach((b) => { b.onclick = async () => { const u = list[Number(b.dataset.h)]; await edit(`${u.name}: ${L("θεραπεία", "healed")} (${u.injury.name})`, "heal", [u.row]); }; });
+  const row = document.createElement("div"); row.className = "presets";
+  const all = btn(L(`Θεραπεία όλων (${list.length})`, `Heal all (${list.length})`), async () => {
+    if (!(await confirmUi(L(`Να γίνουν υγιείς ${list.length} παίκτες;`, `Heal ${list.length} players?`), L("Θεραπεία", "Heal"), L("Μπαίνει στη λίστα αλλαγών και αναιρείται με Ctrl+Z.", "It goes in the list of changes and Ctrl+Z undoes it.")))) return;
+    await edit(L("Θεραπεία τραυματισμών", "Heal injuries"), "heal", list.map((u) => u.row));
+  }, "primary");
+  all.disabled = !list.length;
+  row.append(all, btn(L("Κλείσιμο", "Close"), closeModal));
+  d.append(box(L("Σύλλογος", "Club"), pickClub), box(L(`Τραυματίες (${list.length})`, `Injured (${list.length})`), t), row,
+    html(`<p class="hint">${L("Η θεραπεία κάνει τον τραυματισμό «ελεύθερη θέση» της λίστας τραυματισμών και βγάζει τον παίκτη από αυτόν, όπως όταν το παιχνίδι τελειώνει έναν τραυματισμό. Νέους τραυματισμούς δεν δημιουργεί αυτή η έκδοση.", "Heal turns the injury into a free slot of the injury list and takes the player off it, as the game does when an injury ends. This version does not create new injuries.")}</p>`));
   return d;
 }
 
@@ -1349,12 +1447,14 @@ function helpView(): HTMLElement {
     <h3>3. Οι καρτέλες</h3><p><b>Staff Details</b>: στοιχεία, εθνικότητες, θέσεις, εντολές (Edit Club, Edit Nation, αντιγραφή/επικόλληση attributes, CSV). <b>Attributes 1</b>: Player (1-20 και raw, τα κρυφά σκιασμένα, Max All / Min All / Random CA / Random PA), Non-Player, Playing Condition. <b>Attributes 2</b>: αγαπημένα / αντιπαθή, mental. <b>Contract</b>: συμβόλαιο, ρήτρες, λίστα μεταγραφών, ανανέωση, Unhappiness, Loan. <b>Referees</b>, <b>Competitions</b>.</p>
     <h3>4. Άλλαξε τιμές</h3><p>Γράψε στο κουτάκι και Enter ή κλικ αλλού. Μια πορτοκαλί τελεία δείχνει ό,τι άλλαξε.</p>
     <h3>5. Πολλοί μαζί</h3><p>Custom Command (Ctrl+B): διάλεξε εντολές και σε ποιους (σύλλογος, εθνικότητα, όλο το save, ή μόνο το τρέχον πρόσωπο).</p>
+    <h3>5β. Τραυματίες, shortlist</h3><p>Λίστα > Τραυματίες (F7): όλοι οι τραυματίες, Θεραπεία ενός ή όλων. Εργαλεία: άνοιγμα / αποθήκευση shortlist (.pls) και «στη shortlist» για το τρέχον πρόσωπο. Η shortlist φαίνεται αριστερά (Shortlist, F8) και το Custom Command μπορεί να τρέξει πάνω της.</p>
     <h3>6. Αποθήκευσε</h3><p>Αποθήκευση (Ctrl+S). Μέχρι τότε το αρχείο δεν αλλάζει· το παλιό κρατιέται ως αντίγραφο. Αναίρεση: Ctrl+Z.</p>`, `
     <h3>1. Open a save</h3><p>File → Open save (Ctrl+O), or drop the .sav on the window. Compressed saves open too.</p>
     <h3>2. The list on the left</h3><p><b>Players/Staff</b>: type a name and press Enter. <b>Clubs</b>: choose a club and the list shows its squad (Squad &amp; Staff List). Click a person to open them.</p>
     <h3>3. The tabs</h3><p><b>Staff Details</b>: details, nationalities, positions, commands (Edit Club, Edit Nation, copy/paste attributes, CSV). <b>Attributes 1</b>: Player (1-20 and raw, hidden ones shaded, Max All / Min All / Random CA / Random PA), Non-Player, Playing Condition. <b>Attributes 2</b>: likes / dislikes, mental. <b>Contract</b>: contract, clauses, transfer list, re-sign, Unhappiness, Loan. <b>Referees</b>, <b>Competitions</b>.</p>
     <h3>4. Change values</h3><p>Type in a box and press Enter or click elsewhere. An orange dot marks what changed.</p>
     <h3>5. Many at once</h3><p>Custom Command (Ctrl+B): choose commands and on whom (a club, a nationality, the whole save, or only the current person).</p>
+    <h3>5b. Injuries, shortlist</h3><p>List > Injuries (F7): everyone injured, Heal one or all. Tools: open / save a shortlist (.pls) and "add to shortlist" for the current person. The shortlist shows on the left (Shortlist, F8) and Custom Command can run on it.</p>
     <h3>6. Save</h3><p>Save (Ctrl+S). Until then the file does not change; the old one is kept as a backup. Undo: Ctrl+Z.</p>`)}</div>`)).outerHTML;
   return d;
 }

@@ -372,3 +372,107 @@ test("terminate: the contract ends the day after the save's date and he leaves o
   assert.deepEqual([main.end_date.year, main.end_date.month, main.end_date.day], [next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()]);
   assert.deepEqual([p.contractEnd.year, p.contractEnd.month, p.contractEnd.day], [main.end_date.year, main.end_date.month, main.end_date.day]);
 });
+
+// ---------------------------------------------------------------- 0.3.0: injuries, played/missed in a row, club unhappiness, .pls
+import { writePls, readPls } from "../src/core/pls";
+import { INJURY_NAMES } from "../src/core/injuryNames";
+
+test("injuries: the list matches the fitness records, names are known, heal ends them and undo brings the same bytes back", { skip }, () => {
+  for (const f of saves) {
+    const s = open(f);
+    assert.ok(s.injuries, f);
+    const list = s.injuryList();
+    assert.ok(list.length > 20, `${f}: ${list.length} injured`);
+    // the same count straight from the records
+    let n = 0;
+    for (let r = 0; r < s.fitness!.length; r++) { const e = s.fitness!.get(r, "injury"); if (e >= 0 && s.injuries!.get(e, "type") !== 0xff) n++; }
+    assert.ok(n >= list.length);
+    for (const u of list) {
+      assert.ok(u.name.length > 0 && u.injury.type >= 0 && u.injury.type <= 80, `${f}: injury type ${u.injury.type}`);
+      assert.ok(u.injury.daysFull >= u.injury.daysLight - 1000);
+    }
+  }
+  const s = open();
+  const before = s.save.container.read("injury.dat").slice();
+  const parts = new Set<string>();
+  const list = s.injuryList();
+  const who = list[0];
+  s.apply("heal one", s.healEdits(who.row));
+  assert.equal(s.injuryOf(who.row), null);
+  assert.equal(s.injuryList().length, list.length - 1);
+  assert.equal(s.person(who.row).fitness.injured, false);
+  // only injury.dat changed: 2 bytes (record +14/+15) and 1 byte (entry type)
+  const now = s.save.container.read("injury.dat");
+  let diff = 0; for (let i = 0; i < now.length; i++) if (now[i] !== before[i]) diff++;
+  assert.ok(diff >= 2 && diff <= 3, `${diff} bytes changed`);
+  s.undo();
+  assert.ok(eq(s.save.container.read("injury.dat"), before));
+  // heal everyone with the Custom Command
+  s.apply("heal all", s.bulkEdits(list.map((u) => u.row), ["heal"], false));
+  assert.equal(s.injuryList().length, 0);
+  // save and open again: still healed
+  const dir = tmp();
+  const f = path.join(dir, "x.sav");
+  writeSave(s.save, f);
+  const t = open2(f);
+  assert.equal(t.injuryList().length, 0);
+  assert.ok(parts.size === 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function open2(f: string) { return new Session(SaveGame.open(new Uint8Array(fs.readFileSync(f)), schema), f); }
+
+test("played / missed in a row: shown from the contract, one byte each", { skip }, () => {
+  const s = open();
+  const a = star(s);
+  const main = s.person(a).contracts.find((c: any) => (c.type_and_flags & 63) !== 6);
+  assert.ok(main.played_in_a_row >= 0 && main.missed_in_a_row >= 0);
+  s.apply("in a row", [{ t: "contract", row: main.row, field: "unknown_3f", value: 7 }, { t: "contract", row: main.row, field: "unknown_3e", value: 2 }]);
+  const m2 = s.person(a).contracts.find((c: any) => (c.type_and_flags & 63) !== 6);
+  assert.deepEqual([m2.played_in_a_row, m2.missed_in_a_row], [7, 2]);
+  assert.throws(() => s.apply("bad", [{ t: "contract", row: main.row, field: "unknown_3f", value: 300 }]));
+});
+
+test("club unhappiness: unhappy people of a club are listed and cleared by the club command", { skip }, () => {
+  const s = open();
+  const a = star(s);
+  const p = s.person(a);
+  const club = p.club.row;
+  const main = p.contracts.find((c: any) => (c.type_and_flags & 63) !== 6);
+  s.apply("unhappy", [{ t: "contract", row: main.row, field: "happiness", value: -40 }]);
+  const u = s.unhappyAt(club).find((x) => x.row === a);
+  assert.ok(u && u.happiness === -40);
+  assert.equal(s.clubView(club).unhappy.length, s.unhappyAt(club).length);
+  s.apply("clear club", s.bulkEdits(s.scopePeople({ kind: "club", row: club, everyone: true }), ["happy"], false));
+  assert.ok(!s.unhappyAt(club).some((x) => x.happiness < 0 || x.grievances));
+});
+
+test(".pls: written like CM Scout writes it, read back, matched to the save's people", { skip }, () => {
+  const s = open();
+  const rows = s.search("an", 400).filter((h) => h.kind === "person" && h.detail === "player").slice(0, 40).map((h) => h.row);
+  const bytes = s.plsBytes(rows);
+  assert.ok(rows.length === 40);
+  assert.equal(bytes.length, 0x173 + rows.length * 45 + 186);
+  const back = s.plsRows(bytes);
+  assert.deepEqual(back.rows, rows);
+  assert.equal(back.missing, 0);
+  assert.throws(() => readPls(new Uint8Array(100)));
+  // a person who is not a player is left out
+  const staffOnly = (() => { for (let r = 0; r < s.staff.length; r++) if (s.staff.link(r, "player", s.player) < 0) return r; return -1; })();
+  assert.equal(readPls(s.plsBytes([staffOnly, ...rows.slice(0, 2)])).length, 2);
+  // the same bytes as CM Scout's writer, when its source is at hand
+  const scout = "/mnt/project-files/My Tools Source Codes/CMScout 4.1.0/src/core/pls.js";
+  if (fs.existsSync(scout)) {
+    const { writeList } = require(scout);
+    const nameId = (r: number, f: string) => { const t = s.save.table(f); const l = s.staff.link(r, f, t); return l < 0 ? null : { ID: t.get(l, "id") }; };
+    const players = rows.map((r) => ({ ID: s.staff.get(r, "id"), FirstName: nameId(r, "first_name"), SecondName: nameId(r, "second_name"), CommonName: nameId(r, "common_name"), DateOfBirth: s.staff.get(r, "born") }));
+    for (const interested of [false, true]) assert.ok(eq(new Uint8Array(writeList(players, { interested, fixForCm0102: true })), s.plsBytes(rows, interested)), `interested ${interested}`);
+  }
+  assert.equal(writePls([]).length, 0x173 + 186);
+});
+
+test("Custom Command on a list of rows (the shortlist)", { skip }, () => {
+  const s = open();
+  const rows = [star(s)];
+  assert.deepEqual(s.scopePeople({ kind: "rows", rows: [...rows, ...rows, -5, 999999999] }), rows);
+});

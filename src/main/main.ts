@@ -12,8 +12,8 @@ let session: Session | null = null;
 let clipboard: any = null;   // "Copy player attributes": kept while the app runs, also across saves
 
 // ---------------------------------------------------------------- settings
-interface Settings { lang: "el" | "en"; theme: "dark" | "light"; markBosman: boolean; keepRatings: boolean; bookBalance: boolean; recent: string[] }
-const DEFAULTS: Settings = { lang: "el", theme: "dark", markBosman: true, keepRatings: false, bookBalance: true, recent: [] };
+interface Settings { lang: "el" | "en"; theme: "dark" | "light"; markBosman: boolean; keepRatings: boolean; bookBalance: boolean; plsInterested: boolean; recent: string[] }
+const DEFAULTS: Settings = { lang: "el", theme: "dark", markBosman: true, keepRatings: false, bookBalance: true, plsInterested: false, recent: [] };
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 let settings: Settings = { ...DEFAULTS };
 function loadSettings(): void {
@@ -78,6 +78,11 @@ const calls: Record<string, (...a: any[]) => any> = {
   pasteAttrs: (label: string, r: number, abilities: boolean) => { const s = need(); if (!clipboard) throw new Error("nothing copied"); return s.apply(label, s.pasteEdits(r, clipboard, abilities)); },
   exportCsv: (file: string, rows: number[], kind: "players" | "staff") => { fs.writeFileSync(file, "\ufeff" + need().csv(rows, kind), "utf8"); return file; },
   squad: (c: number) => need().squadOf(c),
+  hits: (rows: number[]) => need().hitsOf(rows),
+  injuries: (club?: number) => need().injuryList(club ?? -1),
+  heal: (label: string, rows: number[]) => { const s = need(); return s.apply(label, rows.flatMap((r) => s.healEdits(r))); },
+  exportPls: (file: string, rows: number[], interested: boolean) => { const b = need().plsBytes(rows, interested); fs.writeFileSync(file, b); return { file, players: (new DataView(b.buffer, b.byteOffset, b.length)).getUint32(0x16f, true) }; },
+  importPls: (file: string) => { const s = need(); const r = s.plsRows(new Uint8Array(fs.readFileSync(file))); return { ...r, hits: s.hitsOf(r.rows) }; },
   preset: (label: string, r: number, mode: "min" | "max" | "random" | "random_pa", group: string) => { const s = need(); return s.apply(label, s.presetEdits(r, mode, group)); },
   scope: (scope: any) => need().scopePeople(scope).length,
   bulk: (label: string, scope: any, commands: string[]) => { const s = need(); return s.apply(label, s.bulkEdits(s.scopePeople(scope), commands, settings.keepRatings)); },
@@ -170,6 +175,8 @@ function buildMenu(): void {
       item("Παίκτες / προσωπικό", "&Players / staff", "mode:people", "F2", open), item("Σύλλογοι", "&Clubs", "mode:clubs", "F3", open),
       item("Έθνος…", "&Nation…", "mode:nations", "F4", open), item("Διαιτητές", "&Referees", "mode:referees", "F5", open),
       item("Διοργανώσεις", "C&ompetitions", "mode:comps", "F6", open),
+      item("Τραυματίες…", "&Injuries…", "injuries", "F7", open),
+      item("Shortlist", "&Shortlist", "mode:short", "F8", open),
       { type: "separator" },
       item("Κλείσιμο παραθύρου / πίσω", "Close window / &back", "back", "Alt+Left", open),
     ] },
@@ -178,6 +185,11 @@ function buildMenu(): void {
       item("Έλεγχος και διόρθωση save (Validate)…", "&Validate save…", "validate", undefined, open),
       item("Export παικτών της λίστας σε CSV…", "Export list's &players to CSV…", "csv:players", undefined, open),
       item("Export προσωπικού της λίστας σε CSV…", "Export list's &staff to CSV…", "csv:staff", undefined, open),
+      { type: "separator" },
+      item("Άνοιγμα shortlist (.pls)…", "Open shortlist (&.pls)…", "shortOpen", undefined, open),
+      item("Αποθήκευση λίστας ως .pls…", "Save list as .&pls…", "shortSave", undefined, open),
+      item("Το τρέχον πρόσωπο στη shortlist", "Add current person to &shortlist", "shortAdd", undefined, open),
+      item("Άδειασμα shortlist", "C&lear shortlist", "shortClear", undefined, open),
       { type: "separator" },
       item("Ρυθμίσεις", "&Settings", "settings"),
     ] },
@@ -228,8 +240,13 @@ app.whenReady().then(() => {
     refocus();
     return r.canceled ? null : r.filePaths[0];
   });
-  ipcMain.handle("dialog:save", async (_e, title: string, defaultPath: string, csv?: boolean) => {
-    const r = await dialog.showSaveDialog(win!, { title, defaultPath, filters: csv ? [{ name: "CSV", extensions: ["csv"] }] : [{ name: "Championship Manager saves", extensions: ["sav"] }] });
+  ipcMain.handle("dialog:openPls", async (_e, title: string) => {
+    const r = await dialog.showOpenDialog(win!, { title, filters: [{ name: "CM scout list (*.pls)", extensions: ["pls"] }], properties: ["openFile"] });
+    refocus();
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle("dialog:save", async (_e, title: string, defaultPath: string, csv?: boolean | "pls") => {
+    const r = await dialog.showSaveDialog(win!, { title, defaultPath, filters: csv === "pls" ? [{ name: "CM scout list (*.pls)", extensions: ["pls"] }] : csv ? [{ name: "CSV", extensions: ["csv"] }] : [{ name: "Championship Manager saves", extensions: ["sav"] }] });
     refocus();
     return r.canceled ? null : r.filePath;
   });

@@ -1,7 +1,23 @@
-# CM Save Editor 0.2.2
+# CM Save Editor 0.3.0
 
 Επεξεργασία saved games του **Championship Manager 01/02** και του **CM 01/02 Bosman Edition**. Windows, portable exe.
-Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.1.1 (στο `lib/cm0102-core`).
+Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.2.0 (στο `lib/cm0102-core`).
+
+## 0.3.0
+
+- Πάνω στο cm0102-core 0.2.0 (αντί 0.1.1).
+- **Τραυματίες**: παράθυρο Λίστα > Τραυματίες (F7) με όλους τους τραυματίες (ανά σύλλογο), όνομα τραυματισμού, μέρες μέχρι
+  προπόνηση / πλήρη φυσική κατάσταση, Θεραπεία ενός ή όλων. Στο Playing Condition φαίνεται ο τραυματισμός και υπάρχει κουμπί
+  Θεραπεία. Custom Command «Θεραπεία τραυματισμών». Η θεραπεία κάνει τη θέση της λίστας τραυματισμών ελεύθερη (type 0xff) και
+  βάζει -1 στο record του παίκτη (όπως Injury::end_player_injury). Νέους τραυματισμούς δεν δημιουργεί.
+  Τα ονόματα: τα ids του schema.json (text_files, injuries). Ids που δεν έχουν όνομα εκεί δείχνουν «Injury N».
+- **Matches played / missed in a row** (Playing Condition): bytes +0x3f / +0x3e του κύριου συμβολαίου (από τον κώδικα
+  CONTRACT_MANAGER::update_after_match 0x4ca6d0 και τα saves). Συμπέρασμα, όχι δοκιμή στο παιχνίδι.
+- **Δυσαρέσκεια συλλόγου**: στο Edit Club, λίστα όσων έχουν ικανοποίηση < 0, παράπονα ή αίτημα μεταγραφής, και κουμπί για όλο τον σύλλογο.
+- **Shortlist (.pls)**: Εργαλεία > Άνοιγμα shortlist (.pls) (η λίστα εμφανίζεται αριστερά, Shortlist), Αποθήκευση λίστας ως .pls
+  (από ό,τι φαίνεται αριστερά), Το τρέχον πρόσωπο στη shortlist. Το Custom Command μπορεί να τρέξει στη shortlist. Το αρχείο
+  είναι byte για byte ό,τι γράφει το CM Scout (με το PLSFixer).
+- Δεν έγιναν: «train willing» και «register for Europe» του Kelly (άγνωστα bytes).
 
 ## 0.2.2
 

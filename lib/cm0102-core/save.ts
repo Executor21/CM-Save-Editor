@@ -18,6 +18,8 @@ import { writeText } from "./text";
 /** general.dat holds the game's date after 3,944 bytes (from CM Scout, which reads it there; not in schema.json) */
 export const GAME_DATE_OFFSET = 3944;
 
+export interface SaveOpenOptions { otherSchemaVersion?: "refuse" | "allow" }
+
 export interface SaveProblem { table?: string; part?: string; message: string }
 
 export class SaveGame {
@@ -29,7 +31,10 @@ export class SaveGame {
   readonly gameRelease: string | null;
   private tables = new Map<string, Table>();
 
-  private constructor(container: SaveContainer, readonly schema: Schema) {
+  /** set when the save names another schema version than the schema in use and the caller allowed it */
+  readonly schemaMismatch: string | null = null;
+
+  private constructor(container: SaveContainer, readonly schema: Schema, opts: SaveOpenOptions = {}) {
     this.container = container;
     const mark = schema.save.schema_mark.part;
     if (container.has(mark)) {
@@ -39,16 +44,21 @@ export class SaveGame {
       const rel = L.byName.get("game_release");
       this.savedSchemaVersion = b.length >= f.offset + f.size ? Number(readValue(b, f.offset, f)) : null;
       this.gameRelease = rel && b.length >= rel.offset + rel.size ? String(readValue(b, rel.offset, rel)) : null;
-      if (this.savedSchemaVersion !== null && this.savedSchemaVersion !== schema.schema_version)
-        throw new CMError(`the save was written with schema version ${this.savedSchemaVersion}; the schema.json in use is version ${schema.schema_version}`, "schema_version");
+      if (this.savedSchemaVersion !== null && this.savedSchemaVersion !== schema.schema_version) {
+        const msg = `the save was written with schema version ${this.savedSchemaVersion}; the schema.json in use is version ${schema.schema_version}`;
+        if (opts.otherSchemaVersion === "allow") this.schemaMismatch = msg;
+        else throw new CMError(`the save was written with schema version ${this.savedSchemaVersion}; the schema.json in use is version ${schema.schema_version}`, "schema_version");
+      }
     } else {
       this.savedSchemaVersion = null;
       this.gameRelease = null;
     }
   }
 
-  static open(file: Uint8Array, schema: Schema): SaveGame {
-    return new SaveGame(new SaveContainer(file), schema);
+  /** Opens a save. A Bosman save of another schema version is refused unless `otherSchemaVersion: "allow"` (read-only
+   *  viewers that warn instead; then schemaMismatch says why values may be wrong). */
+  static open(file: Uint8Array, schema: Schema, opts: SaveOpenOptions = {}): SaveGame {
+    return new SaveGame(new SaveContainer(file), schema, opts);
   }
 
   /** true for a Bosman Edition save (it has parts named bosman_*) */

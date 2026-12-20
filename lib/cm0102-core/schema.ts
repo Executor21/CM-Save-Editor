@@ -69,6 +69,8 @@ export interface Field {
 }
 export interface RecordLayout {
   name: string; size: number; fields: Field[]; byName: Map<string, Field>;
+  /** the named record (schema.json named_records) whose fields these are, when there is one */
+  namedAs?: string;
 }
 
 /** Checks a parsed schema.json and returns it typed. Throws when its version is not one this library reads. */
@@ -84,22 +86,45 @@ export function loadSchema(json: unknown): Schema {
 
 const layoutCache = new WeakMap<Schema, Map<string, RecordLayout>>();
 
-/** The layout of a record of the schema (records, or own_parts of a save, by name). Checks that the fields fit. */
-export function recordLayout(schema: Schema, name: string): RecordLayout {
+/**
+ * The layout of a record of the schema (records, or own_parts of a save, by name). Checks that the fields fit.
+ *
+ * schema.json from Bosman 0.8.10 on gives named_records: the same record with names for some of its unknown bytes
+ * (nation_names_1: unknown_075 becomes several named fields). The layout takes the last (most complete) named record of
+ * the record, so a table shows the named fields; the base record's field names that it split stay usable as aliases
+ * (byName), so code written for an older schema.json still reads and writes the same bytes. `named: false` gives the
+ * base record as it is.
+ */
+export function recordLayout(schema: Schema, name: string, opts: { named?: boolean } = {}): RecordLayout {
+  const named = opts.named !== false;
   let cache = layoutCache.get(schema);
   if (!cache) { cache = new Map(); layoutCache.set(schema, cache); }
-  const hit = cache.get(name);
+  const ck = named ? name : name + "\u0000base";
+  const hit = cache.get(ck);
   if (hit) return hit;
-  const rec = schema.records[name] ?? (schema.save.own_parts[name] as SchemaRecord | undefined);
-  if (!rec || typeof rec !== "object" || !Array.isArray(rec.fields)) throw new CMError(`schema.json has no record "${name}"`, "schema_record");
-  const fields: Field[] = rec.fields.map((f) => {
-    const one = f.type === "text" ? f.size : f.size / f.count;
-    if (!Number.isInteger(one) || one <= 0 || f.offset + f.size > rec.size)
-      throw new CMError(`schema.json: field ${name}.${f.name} does not fit its record`, "schema_bad");
-    return { name: f.name, offset: f.offset, type: f.type, size: one, count: f.type === "text" ? 1 : f.count, target: f.target };
-  });
-  const layout: RecordLayout = { name, size: rec.size, fields, byName: new Map(fields.map((f) => [f.name, f])) };
-  cache.set(name, layout);
+  const compile = (rname: string): RecordLayout => {
+    const rec = schema.records[rname] ?? (schema.save.own_parts[rname] as SchemaRecord | undefined);
+    if (!rec || typeof rec !== "object" || !Array.isArray(rec.fields)) throw new CMError(`schema.json has no record "${rname}"`, "schema_record");
+    const fields: Field[] = rec.fields.map((f) => {
+      const one = f.type === "text" ? f.size : f.size / f.count;
+      if (!Number.isInteger(one) || one <= 0 || f.offset + f.size > rec.size)
+        throw new CMError(`schema.json: field ${rname}.${f.name} does not fit its record`, "schema_bad");
+      return { name: f.name, offset: f.offset, type: f.type, size: one, count: f.type === "text" ? 1 : f.count, target: f.target };
+    });
+    return { name, size: rec.size, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+  };
+  let layout = compile(name);
+  const list = named ? (schema.named_records as Record<string, string[]> | undefined)?.[name] : undefined;
+  if (list && list.length) {
+    const base = layout;
+    const n = compile(list[list.length - 1]);
+    if (n.size === base.size) {
+      const byName = new Map(n.byName);
+      for (const f of base.fields) if (!byName.has(f.name)) byName.set(f.name, f);
+      layout = { name, size: n.size, fields: n.fields, byName, namedAs: list[list.length - 1] };
+    }
+  }
+  cache.set(ck, layout);
   return layout;
 }
 

@@ -11,8 +11,9 @@ window.addEventListener("drop", (e) => {
 });
 
 contextBridge.exposeInMainWorld("cm", {
+  pickPls: (title: string) => ipcRenderer.invoke("dialog:openPls", title),
   pickOpen: (title: string) => ipcRenderer.invoke("dialog:open", title),
-  pickSave: (title: string, defaultPath: string, csv?: boolean) => ipcRenderer.invoke("dialog:save", title, defaultPath, csv),
+  pickSave: (title: string, defaultPath: string, csv?: boolean | "pls") => ipcRenderer.invoke("dialog:save", title, defaultPath, csv),
   call: (fn: string, ...args: unknown[]) => ipcRenderer.invoke("core:call", fn, args),
   show: (p: string) => ipcRenderer.invoke("shell:show", p),
   version: () => ipcRenderer.invoke("app:version"),

@@ -93,14 +93,23 @@ export class Database {
     return x ? { ...x, formats: [] } : null;
   }
 
-  /** The layout of the records of an index entry */
+  /**
+   * The layout of the records of an index entry. The entry's format picks the record: schema.json database_formats
+   * (Bosman 0.8.10 on) names the record of a table id in a format that table_ids does not list for it (staff in
+   * format 2, the Update Team databases: the 110-byte staff record with a preferences table, id 22). Without
+   * database_formats (an older schema.json), or for a format it does not list, the staff layout is the one that ends
+   * where the next table starts.
+   */
   entryLayout(e: IndexEntry): RecordLayout {
     const hit = this.layouts.get(e.pos);
     if (hit) return hit;
     const info = this.tableIdInfo(e.tableId);
     if (!info) throw new CMError(`index.dat: table id ${e.tableId} is not in schema.json`, "db_table");
     let L = recordLayout(this.schema, info.record);
-    if (info.table === "staff") {
+    const formats = (this.schema as any).database_formats as { table_id: number; format: number; record: string }[] | undefined;
+    const alt = formats?.find((x) => x.table_id === e.tableId && x.format === e.format);
+    if (alt && !info.formats.includes(e.format)) L = recordLayout(this.schema, alt.record);
+    else if (info.table === "staff") {
       // the 157-byte database form, or the 110-byte save form: the one that ends where the next table of the file starts
       const save = recordLayout(this.schema, this.schema.tables.staff.save!.record);
       const end = this.nextOffset(e);
@@ -108,6 +117,14 @@ export class Database {
     }
     this.layouts.set(e.pos, L);
     return L;
+  }
+
+  /** The form of the staff table: "file" (157-byte staff_file, format 1, the SI databases) or "save" (110-byte staff,
+   *  format 2: Update Team databases and databases written from a save), or null without a staff table */
+  get staffForm(): "file" | "save" | null {
+    const e = this.entries.find((x) => x.tableId === 6);
+    if (!e) return null;
+    return this.entryLayout(e).size === recordLayout(this.schema, "staff_file").size ? "file" : "save";
   }
 
   /** the offset of the next table in the same file, or its size */

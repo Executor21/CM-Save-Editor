@@ -12,3 +12,7 @@ export * from "./calc/ratings";
 export * from "./calc/positions";
 export * from "./calc/contracts";
 export * from "./calc/people";
+export * from "./sha256";
+export * from "./names";
+export * from "./exe";
+export * from "./profiles";

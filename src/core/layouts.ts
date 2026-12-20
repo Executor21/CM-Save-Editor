@@ -80,3 +80,30 @@ export function fitnessTable(save: SaveGame, staffRows: number): Table | null {
   const L: RecordLayout = { name: "fitness", size: 31, fields, byName: new Map(fields.map((f) => [f.name, f])) };
   return new Table("fitness", L, [{ name: "injury.dat", bytes, offset: 0, rows: staffRows, onChange: () => save.container.markChanged("injury.dat") }]);
 }
+
+/**
+ * The injury list of injury.dat: after the fitness records come a count (u32) and that many 48-byte entries (Injury::load
+ * 0x62ab00; add_injury 0x62d250 writes them): +0 the injury type (the id of schema text_files injuries; 0xff: a free slot),
+ * +0x20 the date it started, +0x28 / +0x2a the days to full fitness / to light training when it began, +0x2c / +0x2e
+ * the days still to go (the game ages them each day; a negative one has passed). A fitness record's `injury` (+14) is
+ * the entry's index (-1: fit). The bytes between +1 and +0x1f are not named here and are never changed.
+ */
+export const INJURY_FREE = 0xff;
+export function injuryTable(save: SaveGame, staffRows: number): Table | null {
+  if (!save.container.has("injury.dat")) return null;
+  const bytes = save.container.read("injury.dat");
+  const at = staffRows * 31;
+  if (bytes.length < at + 4) return null;
+  const count = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(at, true);
+  if (count > 1_000_000 || at + 4 + count * 48 > bytes.length) return null;
+  const fields: Field[] = [
+    { name: "type", offset: 0, type: "u8", size: 1, count: 1 },
+    { name: "start", offset: 0x20, type: "date", size: 8, count: 1 },
+    { name: "days_full", offset: 0x28, type: "s16", size: 2, count: 1 },
+    { name: "days_light", offset: 0x2a, type: "s16", size: 2, count: 1 },
+    { name: "left_full", offset: 0x2c, type: "s16", size: 2, count: 1 },
+    { name: "left_light", offset: 0x2e, type: "s16", size: 2, count: 1 },
+  ];
+  const L: RecordLayout = { name: "injury", size: 48, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+  return new Table("injury", L, [{ name: "injury.dat", bytes, offset: at + 4, rows: count, onChange: () => save.container.markChanged("injury.dat") }]);
+}
