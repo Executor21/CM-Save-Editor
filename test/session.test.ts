@@ -476,3 +476,43 @@ test("Custom Command on a list of rows (the shortlist)", { skip }, () => {
   const rows = [star(s)];
   assert.deepEqual(s.scopePeople({ kind: "rows", rows: [...rows, ...rows, -5, 999999999] }), rows);
 });
+
+// ---------------------------------------------------------------- 0.3.1: register for Europe, train willing
+test("register for Europe: staff +0x6d = 2 for players, 0 again with unregister; cup-tied marks are left alone; round trip writes only staff.dat", { skip }, () => {
+  const s = open();
+  const club = s.staff.get(star(s), "club") as number;
+  const people = s.scopePeople({ kind: "club", row: club });
+  assert.ok(people.length > 15);
+  assert.ok(people.every((r) => s.person(r).euro.mark === 0));
+  s.apply("reg", s.bulkEdits(people, ["register_euro"], false));
+  assert.ok(people.every((r) => s.person(r).euro.registered));
+  const x = people[0];
+  s.apply("tied", [{ t: "staff", row: x, field: "b6d", value: 8 }]);
+  s.apply("reg2", s.bulkEdits([x], ["register_euro"], false));
+  assert.equal(s.person(x).euro.mark, 8);   // cup-tied: not registered
+  s.apply("unreg", s.bulkEdits(people, ["unregister_euro"], false));
+  assert.equal(s.person(people[1]).euro.mark, 0);
+  assert.equal(s.person(x).euro.mark, 8);
+  const keep = open();
+  s.apply("reg3", s.bulkEdits(people.slice(1), ["register_euro"], false));
+  const out = tmp(); const file = path.join(out, "x.sav");
+  writeSave(s.save, file);
+  const back = SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema);
+  assert.deepEqual(partsDiffer(keep.save, back), ["staff.dat"]);
+});
+
+test("train willing: the missed-training bit (awol.dat flag byte, bit 1) goes, the AWOL bit stays; only awol.dat changes", { skip }, () => {
+  const s = open();
+  assert.ok(s.awol, "awol.dat");
+  const a = star(s), id = s.staff.get(a, "id") as number;
+  s.apply("set", [{ t: "awol", row: id, field: "flags", value: 3 }]);
+  assert.equal(s.person(a).missedTraining, true);
+  s.apply("willing", s.bulkEdits([a], ["train_willing"], false));
+  assert.equal(s.person(a).missedTraining, false);
+  assert.equal(s.awol!.get(id, "flags"), 1);
+  const keep = open();
+  const out = tmp(); const file = path.join(out, "y.sav");
+  writeSave(s.save, file);
+  const back = SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema);
+  assert.deepEqual(partsDiffer(keep.save, back), ["awol.dat"]);
+});

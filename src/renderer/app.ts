@@ -523,6 +523,13 @@ function detailsTab(p: any, who: string): HTMLElement {
     fld(L("2η εθνικότητα", "Second nationality"), sel([[-1, "—"], ...natOpts], p.nation2, (v) => set(`${who}: ${title("nation2")}`, "staff", row, "nation2", v)), k("staff", row, "nation2")),
     fld(L("Κοινοτικός (EU)", "EU national"), eu ? `<span class="chip ok">${L("Ναι", "Yes")}</span>` : `<span class="chip warn">${L("Όχι", "No")}</span>`),
     fld(L("Στον σύλλογο από", "Joined"), esc(p.joined?.text ?? "—")),
+    ...(p.player ? [
+      fld(L("Εγγεγραμμένος στην Ευρώπη", "Euro Registered?"), check("", p.euro.registered, async (on) => {
+        if (on && p.euro.tied) { toast(L("Έχει σήμα «cup-tied» (bits 8/16 του +0x6d): δεν μπορεί να εγγραφεί.", "He carries a cup-tied mark (bits 8/16 of +0x6d): he cannot be registered."), true); return; }
+        await set(`${who}: Euro Registered`, "staff", row, "b6d", on ? 2 : p.euro.mark === 2 || p.euro.mark === 1 || p.euro.mark === 4 ? 0 : p.euro.mark);
+      }), k("staff", row, "b6d")),
+      ...(p.missedTraining ? [fld(L("Έχασε προπόνηση", "Missed training"), `<span class="chip warn">${L("Ναι (το καθαρίζει η εντολή «train willing»)", "Yes (cleared by the \"train willing\" command)")}</span>`)] : []),
+    ] : []),
     fld(L("Συμμετοχές εθνικής", "International caps"), num(p.caps, 0, 255, (v) => set(`${who}: caps`, "staff", row, "caps", v)), k("staff", row, "caps")),
     fld(L("Γκολ εθνικής", "International goals"), num(p.international_goals, 0, 255, (v) => set(`${who}: ${L("γκολ εθνικής", "international goals")}`, "staff", row, "international_goals", v)), k("staff", row, "international_goals")),
     fld(L("Σύλλογος", "Club"), clubLink), fld(L("Ρόλος", "Job"), esc(T(JOBS[p.clubJob]))),
@@ -1308,6 +1315,9 @@ const CUSTOM: [string, Txt, boolean?][] = [
   ["attr_max", ["Max All", "Max All attributes"]],
   ["attr_random", ["Random CA", "Random attributes by CA"]],
   ["attr_random_pa", ["Random PA", "Random attributes by PA"]],
+  ["train_willing", ["Όλοι προπονούνται πρόθυμα (καθαρίζει «έχασε προπόνηση»)", "Make all players train willing (clears \"missed training\")"]],
+  ["register_euro", ["Εγγραφή ομάδας στην Ευρώπη (Euro Registered)", "Register whole team for Europe"]],
+  ["unregister_euro", ["Διαγραφή ομάδας από την Ευρώπη", "Unregister whole squad for Europe"]],
   ["happy", ["Κανένα παράπονο", "Clear all grievances"]],
   ["like_manager", ["Αγαπούν τον manager τους", "Make all players like their current manager"]],
   ["like_club", ["Αγαπούν τον σύλλογό τους", "Make all players like their current club"]],

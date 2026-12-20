@@ -107,3 +107,19 @@ export function injuryTable(save: SaveGame, staffRows: number): Table | null {
   const L: RecordLayout = { name: "injury", size: 48, fields, byName: new Map(fields.map((f) => [f.name, f])) };
   return new Table("injury", L, [{ name: "injury.dat", bytes, offset: at + 4, rows: count, onChange: () => save.container.markChanged("injury.dat") }]);
 }
+
+/**
+ * awol.dat (AWOL::save 0x418980 / load 0x418670): a u32 count, then one flag byte per staff id (bit 0: AWOL, AWOL::is_player_awol
+ * 0x418f60; bit 1: has missed training, AWOL::has_missed_training 0x418ff0), then the lists of absences, missed trainings and
+ * fitness incidents (counts u32, records of 12 / 13 / 17 bytes). Only the flag bytes are edited here (see Session "train_willing").
+ */
+export function awolTable(save: SaveGame, staffRows: number): Table | null {
+  if (!save.container.has("awol.dat")) return null;
+  const bytes = save.container.read("awol.dat");
+  if (bytes.length < 4) return null;
+  const n = new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(0, true);
+  if (n > staffRows + 1_000_000 || 4 + n > bytes.length) return null;
+  const fields: Field[] = [{ name: "flags", offset: 0, type: "u8", size: 1, count: 1 }];
+  const L: RecordLayout = { name: "awol", size: 1, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+  return new Table("awol", L, [{ name: "awol.dat", bytes, offset: 4, rows: n, onChange: () => save.container.markChanged("awol.dat") }]);
+}

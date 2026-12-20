@@ -1,7 +1,22 @@
-# CM Save Editor 0.3.0
+# CM Save Editor 0.3.1
 
 Επεξεργασία saved games του **Championship Manager 01/02** και του **CM 01/02 Bosman Edition**. Windows, portable exe.
 Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.2.0 (στο `lib/cm0102-core`).
+
+## 0.3.1
+
+- **Register for Europe** (Custom Command «Εγγραφή ομάδας στην Ευρώπη», και «Διαγραφή ομάδας από την Ευρώπη»): στο staff record το
+  byte +0x6d (`b6d` του schema) είναι η ευρωπαϊκή εγγραφή. Από το cm0102.exe 3.9.68: `EUROPE_RULES::get_ineligibility_code` 0x5832e0
+  δίνει «μπορεί να παίξει» μόνο όταν είναι 2, ο `SQUAD_MANAGER::select_euro_registered_players` 0x85aae0 βάζει 2 στους επιλεγμένους
+  (1 / 4 = εκκρεμή σήματα που γίνονται 2 ή 0) και αγνοεί όσους έχουν τα bits 0x18 (cup-tied / δανεικοί), ενώ το
+  `process_euro_registration` 0x85a9b0 το μηδενίζει σε όλους στην αρχή κάθε σεζόν. Η εντολή βάζει 2 στους παίκτες του πεδίου
+  (όχι σε cup-tied), η διαγραφή 0. Στο Staff Details υπάρχει και το κουτάκι «Euro Registered?» για έναν παίκτη.
+  Στα saves δοκιμής (πριν την εγγραφή του Αυγούστου) είναι παντού 0.
+- **Train willing** (Custom Command «Όλοι προπονούνται πρόθυμα»): καθαρίζει το bit 1 («έχασε προπόνηση») στο byte της κατάστασης του
+  awol.dat (ένα byte ανά staff id, AWOL::has_missed_training 0x418ff0 / clear_missed_training 0x4197c0). Το bit 0 (AWOL) μένει.
+  ΠΡΟΣΟΧΗ: ο συσχετισμός με την εντολή του Kelly είναι συμπέρασμα (το κείμενο των μηνυμάτων του παιχνιδιού «indicated a willingness to
+  play for the club again» / «report for training today»), όχι δοκιμή στο παιχνίδι. Η εγγραφή στη λίστα «έχασε προπόνηση» του
+  awol.dat δεν σβήνεται (ο γραμμή 13 bytes δεν έχει επιβεβαιωμένη δομή).
 
 ## 0.3.0
 
@@ -17,7 +32,6 @@ Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.2.0 (�
 - **Shortlist (.pls)**: Εργαλεία > Άνοιγμα shortlist (.pls) (η λίστα εμφανίζεται αριστερά, Shortlist), Αποθήκευση λίστας ως .pls
   (από ό,τι φαίνεται αριστερά), Το τρέχον πρόσωπο στη shortlist. Το Custom Command μπορεί να τρέξει στη shortlist. Το αρχείο
   είναι byte για byte ό,τι γράφει το CM Scout (με το PLSFixer).
-- Δεν έγιναν: «train willing» και «register for Europe» του Kelly (άγνωστα bytes).
 
 ## 0.2.2
 

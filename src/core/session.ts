@@ -10,13 +10,25 @@ import {
 } from "../../lib/cm0102-core/index";
 import { writePls, readPls, PlsPerson } from "./pls";
 import { injuryName } from "./injuryNames";
-import { extend, fitnessTable, injuryTable, INJURY_FREE, NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES } from "./layouts";
+import { extend, awolTable, fitnessTable, injuryTable, INJURY_FREE, NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES } from "./layouts";
 export { NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES };
 
 export const APP_NAME = "CM Save Editor";
 
+/**
+ * European registration = staff +0x6d (schema staff.b6d), found in cm0102.exe 3.9.68: EUROPE_RULES::get_ineligibility_code 0x5832e0
+ * returns 0 (can play) only when it is 2 ("registered"), else 8; SQUAD_MANAGER::select_euro_registered_players 0x85aae0 sets 2 for
+ * the club's picked players (1 for a human club's pending pick, 4 for a pending one that becomes 2), skips a player whose marks
+ * have bit 3 or 4 (0x18: cup-tied / loan marks), and SQUAD_MANAGER::process_euro_registration 0x85a9b0 clears it to 0 for
+ * everybody at the first stage of a season. 0 in every test save (taken before the August registration).
+ */
+export const EURO_REGISTERED = 2;
+export const EURO_TIED = 0x18;
+/** awol.dat flag byte, bit 1: the player has missed training (AWOL::has_missed_training 0x418ff0, clear_missed_training 0x4197c0) */
+export const AWOL_MISSED_TRAINING = 2;
+
 export type TableKey = "staff" | "player" | "non_player" | "club" | "finance" | "contract" | "prefs" | "nation" | "official"
-  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury";
+  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury" | "awol";
 export interface Edit { t: TableKey; row: number; field: string; index?: number; value: any }
 interface Applied { t: TableKey; row: number; field: string; index?: number; before: any; after: any }
 interface Batch { label: string; edits: Applied[] }
@@ -28,6 +40,7 @@ const EDITABLE: Record<TableKey, Record<string, Rule>> = {
     born: "date", contract_end: "date", nation: "nation", nation2: "nation?", value: [0, 2_000_000_000],
     adaptability: [1, 20], ambition: [1, 20], determination: [1, 20], loyalty: [1, 20], pressure: [1, 20],
     professionalism: [1, 20], sportsmanship: [1, 20], temperament: [1, 20], caps: [0, 255], international_goals: [0, 255],
+    b6d: [0, 255],   // European registration mark (see EURO_*)
   },
   player: {
     current_ability: [1, 200], potential_ability: [1, 200], morale: [1, 20],
@@ -57,6 +70,7 @@ const EDITABLE: Record<TableKey, Record<string, Rule>> = {
   club_comp: { level: [0, 20], colours: "colour?" },
   fitness: { fitness: [0, 10000], condition: [0, 10000], injury: [-1, 32767] },
   injury: { type: [0, 255] },
+  awol: { flags: [0, 255] },
   finance: { balance: [-2_000_000_000, 2_000_000_000], this_month_other_income: null, this_month_other_costs: null },
   contract: {
     wage: [0, 2_000_000], signing_on_fee: [0, 2_000_000_000], goal_bonus: [-1, 2_000_000], assist_bonus: [-1, 2_000_000],
@@ -101,7 +115,7 @@ export class Session {
   readonly staff: Table; readonly player: Table; readonly club: Table; readonly nation: Table;
   readonly nonPlayer: Table | null; readonly finance: Table | null; readonly contract: Table | null;
   readonly prefs: Table | null; readonly official: Table | null; readonly stadium: Table | null; readonly clubComp: Table;
-  readonly fitness: Table | null; readonly injuries: Table | null;
+  readonly fitness: Table | null; readonly injuries: Table | null; readonly awol: Table | null;
   readonly staffComp: Table; readonly city: Table | null; readonly colour: Table | null;
   private fitnessOf = new Map<number, number>();   // staff row -> fitness record (staff id)
   private staffOfPrefs = new Map<number, number>();
@@ -131,6 +145,7 @@ export class Session {
     this.colour = has("colour") ? save.table("colour") : null;
     this.fitness = fitnessTable(save, this.staff.length);
     this.injuries = this.fitness ? injuryTable(save, this.staff.length) : null;
+    this.awol = awolTable(save, this.staff.length);
     this.finance = has("finance") ? save.table("finance") : null;
     this.contract = save.container.has("contract.dat") ? save.contracts() : null;
     this.clubRowsInClubDat = this.club.parts[0].rows;
@@ -169,7 +184,7 @@ export class Session {
   }
   private tableOf(t: TableKey): Table {
     const x = { staff: this.staff, player: this.player, non_player: this.nonPlayer, club: this.club, finance: this.finance, contract: this.contract,
-      prefs: this.prefs, nation: this.nation, official: this.official, stadium: this.stadium, club_comp: this.clubComp, fitness: this.fitness, injury: this.injuries,
+      prefs: this.prefs, nation: this.nation, official: this.official, stadium: this.stadium, club_comp: this.clubComp, fitness: this.fitness, injury: this.injuries, awol: this.awol,
       staff_comp: this.staffComp, city: this.city }[t];
     if (!x) throw new CMError(`this save has no ${t} data`, "table");
     return x;
@@ -260,11 +275,24 @@ export class Session {
       player: p >= 0 ? this.playerView(p) : null,
       nonPlayer: q >= 0 ? this.nonPlayerView(q) : null,
       fitness: this.fitnessOf.has(r) ? { row: this.fitnessOf.get(r)!, fitness: this.fitness!.get(this.fitnessOf.get(r)!, "fitness"), condition: this.fitness!.get(this.fitnessOf.get(r)!, "condition"), injured: this.fitness!.get(this.fitnessOf.get(r)!, "injury") >= 0, injury: this.injuryOf(r) } : null,
+      euro: this.euroOf(r), missedTraining: this.missedTrainingOf(r),
       prefs: this.prefsView(r),
       contracts: (this.contractsOf.get(r) ?? []).map((c) => this.contractView(c)),
       offers: this.offersFor(r),
     };
     return out;
+  }
+
+  /** The person's European registration (staff +0x6d): see EURO_REGISTERED */
+  euroOf(r: number): { mark: number; registered: boolean; tied: boolean } {
+    const m = this.staff.get(r, "b6d") as number;
+    return { mark: m, registered: m === EURO_REGISTERED, tied: (m & EURO_TIED) !== 0 };
+  }
+  /** AWOL flag byte of a person (awol.dat, indexed by staff id): bit 1 = has missed training */
+  missedTrainingOf(r: number): boolean {
+    if (!this.awol) return false;
+    const id = this.staff.get(r, "id") as number;
+    return id >= 0 && id < this.awol.length && (((this.awol.get(id, "flags") as number) & AWOL_MISSED_TRAINING) !== 0);
   }
 
   /** Favoured and disliked clubs and people (Preferences.dat: clubs 0-2 favoured, 3-5 disliked; staff the same) */
@@ -1006,6 +1034,19 @@ export class Session {
           for (let i = drop; i < drop + 3; i++) if (cur[i] === m) out.push({ t: "prefs", row: q, field: "staff", index: i, value: -1 });
         }
         else if (c === "psycho" && p >= 0) out.push(this.ratingTo(p, "aggression", 20), this.ratingTo(p, "dirtiness", 20), { t: "staff", row: r, field: "temperament", value: 1 });
+        else if (c === "register_euro" && p >= 0) {
+          const m = this.staff.get(r, "b6d") as number;
+          if (m !== EURO_REGISTERED && (m & EURO_TIED) === 0) out.push({ t: "staff", row: r, field: "b6d", value: EURO_REGISTERED });
+        } else if (c === "unregister_euro" && p >= 0) {
+          const m = this.staff.get(r, "b6d") as number;
+          if (m === EURO_REGISTERED || m === 1 || m === 4) out.push({ t: "staff", row: r, field: "b6d", value: 0 });
+        } else if (c === "train_willing" && this.awol) {
+          const id = this.staff.get(r, "id") as number;
+          if (id >= 0 && id < this.awol.length) {
+            const f = this.awol.get(id, "flags") as number;
+            if (f & AWOL_MISSED_TRAINING) out.push({ t: "awol", row: id, field: "flags", value: f & ~AWOL_MISSED_TRAINING });
+          }
+        }
         else if (c === "terminate" && this.contract) {
           // as Graeme Kelly's "Terminate Contract": the contract ends the day after the save's date and he leaves on a free
           const t = cmDateToYmd(this.gameDate);
