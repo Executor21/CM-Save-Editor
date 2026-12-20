@@ -1,7 +1,7 @@
 {
   "name": "cm-save-editor",
   "productName": "CM Save Editor",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Championship Manager 01/02 and CM 01/02 Bosman Edition saved game editor",
   "main": "dist/main/main.js",
   "scripts": {

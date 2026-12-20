@@ -13,7 +13,7 @@ let clipboard: any = null;   // "Copy player attributes": kept while the app run
 
 // ---------------------------------------------------------------- settings
 interface Settings { lang: "el" | "en"; theme: "dark" | "light"; markBosman: boolean; keepRatings: boolean; bookBalance: boolean; plsInterested: boolean; recent: string[] }
-const DEFAULTS: Settings = { lang: "el", theme: "dark", markBosman: true, keepRatings: false, bookBalance: true, plsInterested: false, recent: [] };
+const DEFAULTS: Settings = { lang: "en", theme: "dark", markBosman: true, keepRatings: false, bookBalance: true, plsInterested: false, recent: [] };
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
 let settings: Settings = { ...DEFAULTS };
 function loadSettings(): void {
@@ -150,14 +150,14 @@ function buildMenu(): void {
   const recent: Electron.MenuItemConstructorOptions[] = settings.recent.slice(0, 8).map((f) => ({ label: f.replace(/&/g, "&&"), click: () => send("openFile:" + f) }));
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: L("&Αρχείο", "&File"), submenu: [
-      item("Άνοιγμα save…", "&Open save…", "open", "CmdOrCtrl+O"),
+      item("Άνοιγμα save…", "&Open Save…", "open", "CmdOrCtrl+O"),
       { label: L("Πρόσφατα", "&Recent"), enabled: recent.length > 0, submenu: recent.length ? recent : [{ label: "—", enabled: false }] },
       { type: "separator" },
       item("Αποθήκευση", "&Save", "save", "CmdOrCtrl+S", dirty),
-      item("Αποθήκευση ως…", "Save &as…", "saveAs", "CmdOrCtrl+Shift+S", open),
-      item("Πληροφορίες save", "Save &information", "home", undefined, open),
+      item("Αποθήκευση ως…", "Save &As…", "saveAs", "CmdOrCtrl+Shift+S", open),
+      item("Πληροφορίες save", "Save &Information", "home", undefined, open),
       { type: "separator" },
-      item("Κλείσιμο save", "&Close save", "close", undefined, open),
+      item("Κλείσιμο save", "&Close Save", "close", undefined, open),
       { label: L("Έξοδος", "E&xit"), click: () => { if (win && !win.isDestroyed()) win.close(); } },
     ] },
     { label: L("&Επεξεργασία", "&Edit"), submenu: [
@@ -166,41 +166,41 @@ function buildMenu(): void {
       { type: "separator" },
       { role: "cut", label: L("Αποκοπή", "Cu&t") }, { role: "copy", label: L("Αντιγραφή", "&Copy") }, { role: "paste", label: L("Επικόλληση", "&Paste") },
       { type: "separator" },
-      item("Αλλαγές που δεν αποθηκεύτηκαν", "Unsaved &changes", "changes", undefined, open),
-      item("Επαναφορά όλων", "Re&vert all", "revertAll", undefined, dirty),
+      item("Αλλαγές που δεν αποθηκεύτηκαν", "Unsaved &Changes", "changes", undefined, open),
+      item("Επαναφορά όλων", "Re&vert All", "revertAll", undefined, dirty),
       { type: "separator" },
-      item("Αναζήτηση προσώπου", "&Find person", "find", "CmdOrCtrl+F", open),
+      item("Αναζήτηση προσώπου", "&Find Person", "find", "CmdOrCtrl+F", open),
     ] },
     { label: L("&Λίστα", "&List"), submenu: [
-      item("Παίκτες / προσωπικό", "&Players / staff", "mode:people", "F2", open), item("Σύλλογοι", "&Clubs", "mode:clubs", "F3", open),
+      item("Παίκτες / προσωπικό", "&Players / Staff", "mode:people", "F2", open), item("Σύλλογοι", "&Clubs", "mode:clubs", "F3", open),
       item("Έθνος…", "&Nation…", "mode:nations", "F4", open), item("Διαιτητές", "&Referees", "mode:referees", "F5", open),
       item("Διοργανώσεις", "C&ompetitions", "mode:comps", "F6", open),
       item("Τραυματίες…", "&Injuries…", "injuries", "F7", open),
       item("Shortlist", "&Shortlist", "mode:short", "F8", open),
       { type: "separator" },
-      item("Κλείσιμο παραθύρου / πίσω", "Close window / &back", "back", "Alt+Left", open),
+      item("Κλείσιμο παραθύρου / πίσω", "Close Window / &Back", "back", "Alt+Left", open),
     ] },
     { label: L("Ε&ργαλεία", "&Tools"), submenu: [
       item("Custom Command (πολλοί μαζί)…", "&Custom Command…", "bulk", "CmdOrCtrl+B", open),
-      item("Έλεγχος και διόρθωση save (Validate)…", "&Validate save…", "validate", undefined, open),
-      item("Export παικτών της λίστας σε CSV…", "Export list's &players to CSV…", "csv:players", undefined, open),
-      item("Export προσωπικού της λίστας σε CSV…", "Export list's &staff to CSV…", "csv:staff", undefined, open),
+      item("Έλεγχος και διόρθωση save (Validate)…", "&Validate Save…", "validate", undefined, open),
+      item("Export παικτών της λίστας σε CSV…", "Export List's &Players To CSV…", "csv:players", undefined, open),
+      item("Export προσωπικού της λίστας σε CSV…", "Export List's &Staff To CSV…", "csv:staff", undefined, open),
       { type: "separator" },
-      item("Άνοιγμα shortlist (.pls)…", "Open shortlist (&.pls)…", "shortOpen", undefined, open),
-      item("Αποθήκευση λίστας ως .pls…", "Save list as .&pls…", "shortSave", undefined, open),
-      item("Το τρέχον πρόσωπο στη shortlist", "Add current person to &shortlist", "shortAdd", undefined, open),
-      item("Άδειασμα shortlist", "C&lear shortlist", "shortClear", undefined, open),
+      item("Άνοιγμα shortlist (.pls)…", "Open Shortlist (&.pls)…", "shortOpen", undefined, open),
+      item("Αποθήκευση λίστας ως .pls…", "Save List As .&pls…", "shortSave", undefined, open),
+      item("Το τρέχον πρόσωπο στη shortlist", "Add Current Person To &Shortlist", "shortAdd", undefined, open),
+      item("Άδειασμα shortlist", "C&lear Shortlist", "shortClear", undefined, open),
       { type: "separator" },
       item("Ρυθμίσεις", "&Settings", "settings"),
     ] },
     { label: L("&Προβολή", "&View"), submenu: [
-      { label: L("Σκούρο θέμα", "&Dark theme"), type: "radio", checked: settings.theme !== "light", click: () => send("theme:dark") },
-      { label: L("Ανοιχτό θέμα", "&Light theme"), type: "radio", checked: settings.theme === "light", click: () => send("theme:light") },
+      { label: L("Σκούρο θέμα", "&Dark Theme"), type: "radio", checked: settings.theme !== "light", click: () => send("theme:dark") },
+      { label: L("Ανοιχτό θέμα", "&Light Theme"), type: "radio", checked: settings.theme === "light", click: () => send("theme:light") },
       { type: "separator" },
       { label: "Ελληνικά", type: "radio", checked: settings.lang === "el", click: () => send("lang:el") },
       { label: "English", type: "radio", checked: settings.lang === "en", click: () => send("lang:en") },
       { type: "separator" },
-      { role: "zoomIn", label: L("Μεγέθυνση", "Zoom &in") }, { role: "zoomOut", label: L("Σμίκρυνση", "Zoom &out") }, { role: "resetZoom", label: L("Κανονικό μέγεθος", "&Actual size") },
+      { role: "zoomIn", label: L("Μεγέθυνση", "Zoom &In") }, { role: "zoomOut", label: L("Σμίκρυνση", "Zoom &Out") }, { role: "resetZoom", label: L("Κανονικό μέγεθος", "&Actual Size") },
     ] },
     { label: L("&Βοήθεια", "&Help"), submenu: [item("Οδηγίες", "&Guide", "help", "F1"), { type: "separator" }, item("Σχετικά με το CM Save Editor", "&About CM Save Editor", "about")] },
   ]));
@@ -252,7 +252,8 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("core:call", (_e, fn: string, args: unknown[]) => call(fn, args));
   ipcMain.handle("shell:show", (_e, p: string) => { shell.showItemInFolder(p); });
-  ipcMain.handle("app:version", () => app.getVersion());
+  ipcMain.handle("app:version", () => app.getVersion().replace(/\.0$/, ""));
+  ipcMain.handle("shell:url", async (_e, u: string) => { if (/^https:\/\/github\.com\/Executor21\//.test(String(u))) await shell.openExternal(String(u)); });
   createWindow();
   // a save passed on the command line (or dropped on the exe) opens at start
   const arg = process.argv.slice(1).find((a) => /\.sav$/i.test(a) && fs.existsSync(a));

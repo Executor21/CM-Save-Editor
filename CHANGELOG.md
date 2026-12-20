@@ -1,5 +1,10 @@
 # Changelog — CM Save Editor
 
+## 0.4
+- **English is the default language** (Greek: View > Ελληνικά).
+- **One look for all the tools.** The same About window everywhere (name, version, short description, free and open source note with a link to the repository, and `© 2026 Executor21` last). Every label, button and heading starts each word with a capital letter, menus included.
+- Rounded version number (0.4).
+
 ## 0.3.1
 
 - **Register for Europe** (Custom Command «Εγγραφή ομάδας στην Ευρώπη», και «Διαγραφή ομάδας από την Ευρώπη»): στο staff record το

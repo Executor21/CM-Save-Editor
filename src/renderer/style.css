@@ -279,3 +279,5 @@ html[data-theme="light"] .modalwrap { background: rgba(240,244,250,.6); }
 .datein .in.y { width: 58px; }
 .datein .sep { color: var(--muted); }
 .tbl a { color: var(--accent); text-decoration: none; } .tbl a:hover { text-decoration: underline; }
+
+a.link { color: var(--accent); text-decoration: none; } a.link:hover { text-decoration: underline; }

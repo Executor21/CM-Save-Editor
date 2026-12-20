@@ -8,6 +8,7 @@
 import { JOBS, CONTRACT_TYPES, SQUAD_STATUS, CLAUSES, Txt } from "../core/labels";
 
 declare const cm: {
+  url(u: string): Promise<void>;
   pickOpen(title: string): Promise<string | null>;
   pickSave(title: string, defaultPath: string, csv?: boolean | "pls"): Promise<string | null>;
   pickPls(title: string): Promise<string | null>;
@@ -32,7 +33,7 @@ const S: {
   person: number; tab: Tab; sub: Record<string, string>; page: Page; modal: Modal;
   ref: number; refQ: string; comp: Record<string, number>; clipFrom: string | null;
 } = {
-  lang: "el", settings: {}, info: null, state: { open: false }, nations: [], version: "", cache: {},
+  lang: "en", settings: {}, info: null, state: { open: false }, nations: [], version: "", cache: {},
   listMode: "people", q: "", short: [], shortFrom: "", squad: -1, listRows: [],
   person: -1, tab: "details", sub: { attr1: "player", contract: "details", comps: "club" }, page: "home", modal: null,
   ref: -1, refQ: "", comp: { award: -1, club: -1, nation: -1 }, clipFrom: null,
@@ -1473,7 +1474,7 @@ function helpView(): HTMLElement {
 async function start(): Promise<void> {
   S.version = await cm.version();
   S.settings = await call("settings");
-  S.lang = S.settings.lang === "en" ? "en" : "el";
+  S.lang = S.settings.lang === "el" ? "el" : "en";
   document.documentElement.lang = S.lang;
   document.documentElement.dataset.theme = S.settings.theme === "light" ? "light" : "dark";
   document.addEventListener("keydown", (e) => {
@@ -1491,9 +1492,12 @@ async function start(): Promise<void> {
 void start();
 function aboutView(): HTMLElement {
   const d = document.createElement("div");
-  d.innerHTML = `<div class="head"><img class="biglogo" src="icon.png" alt=""><div><h1>CM Save Editor</h1><div class="meta"><span>${L("Έκδοση", "Version")} ${esc(S.version)}</span><span>Executor21 · MIT</span></div></div></div>`;
+  d.innerHTML = `<div class="head"><img class="biglogo" src="icon.png" alt=""><div><h1>CM Save Editor</h1><div class="meta"><span>${L("Έκδοση", "Version")} ${esc(S.version)}</span></div></div></div>`;
   d.appendChild(card("", html(`<p>${L("Επεξεργασία saved games του Championship Manager 01/02 και του CM 01/02 Bosman Edition. Χρησιμοποιεί το schema.json του Bosman Edition για τη μορφή του save.",
     "Edits Championship Manager 01/02 and CM 01/02 Bosman Edition saved games. Uses the Bosman Edition schema.json for the save layout.")}</p>`)));
+  const op = html(`<div><p>${L("Ελεύθερο λογισμικό ανοιχτού κώδικα (άδεια MIT): ο καθένας μπορεί να πάρει τον κώδικα.", "Free and open source software (MIT license): everyone can take the code.")}<br><a href="#" class="link" id="aboutRepo">github.com/Executor21/CM-Save-Editor</a></p><p class="sub">© 2026 Executor21</p></div>`);
+  op.querySelector("#aboutRepo")!.addEventListener("click", (ev) => { ev.preventDefault(); void cm.url("https://github.com/Executor21/CM-Save-Editor"); });
+  d.appendChild(card("", op));
   return d;
 }
 // ---------------------------------------------------------------- changes

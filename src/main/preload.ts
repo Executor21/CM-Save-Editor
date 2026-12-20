@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("cm", {
   pickSave: (title: string, defaultPath: string, csv?: boolean | "pls") => ipcRenderer.invoke("dialog:save", title, defaultPath, csv),
   call: (fn: string, ...args: unknown[]) => ipcRenderer.invoke("core:call", fn, args),
   show: (p: string) => ipcRenderer.invoke("shell:show", p),
+  url: (u: string) => ipcRenderer.invoke("shell:url", u),
   version: () => ipcRenderer.invoke("app:version"),
   onDrop: (fn: (p: string) => void) => { dropCb = fn; },
   onOpenFile: (fn: (p: string) => void) => { ipcRenderer.on("open:file", (_e, p) => fn(p)); },
