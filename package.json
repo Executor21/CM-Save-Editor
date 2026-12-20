@@ -10,7 +10,8 @@
     "test": "node scripts/build.mjs test && node --test \"dist-test/*.test.js\"",
     "start": "npm run build && electron .",
     "package": "node scripts/build.mjs && electron-builder --win portable --x64",
-    "package32": "node scripts/build.mjs && electron-builder --win portable --ia32"
+    "package32": "node scripts/build.mjs && electron-builder --win portable --ia32",
+    "dist:win7": "node scripts/build.mjs app win7 && electron-builder --win portable --x64 --ia32 -c.electronVersion=22.3.27"
   },
   "license": "MIT",
   "author": "Executor21",
