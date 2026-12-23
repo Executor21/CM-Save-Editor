@@ -754,6 +754,10 @@ export class Session {
         }
       }
     }
+    // Places per club (the fixed lists of the club record: 50 players, 5 coaches, 7 scouts, 3 physios, 3 directors, 1 chairman / manager /
+    // assistant; cm0102.exe). A person whose job says he works at a club but who is in no place of its list is a "no place" person: the game
+    // can stop when the club picks its team or lists its staff. Fixed by a free place of the right list; none free = the club is full (report).
+    const places = this.placeCheck(edits);
     if (P) {
       for (let r = 0; r < P.length; r++) {
         const ss = new Set<number>(), cs = new Set<number>();
@@ -773,7 +777,58 @@ export class Session {
         }
       }
     }
-    return { ...rep, fixes: edits.length, edits };
+    return { ...rep, ...places, fixes: edits.length, edits };
+  }
+
+  /**
+   * Club job -> the lists the club record must hold him in (checked on 0102.sav: every person of jobs 1-6, 8-11 and 15 is in exactly these
+   * lists, apart from 3 people). 12 / 13 (player-manager / -assistant) are inferred from 15 (coach + squad).
+   */
+  static readonly JOB_LISTS: Record<number, string[]> = {
+    1: ["chairman"], 2: ["directors"], 3: ["directors"], 4: ["directors"], 5: ["manager"], 6: ["assistant"], 8: ["coaches"], 9: ["scouts"], 10: ["physios"],
+    11: ["squad"], 12: ["manager", "squad"], 13: ["assistant", "squad"], 15: ["coaches", "squad"],
+  };
+
+  /** Places per club (the fixed sizes of the lists in the club record) */
+  readonly limits: Record<string, number> = { chairman: 1, directors: 3, manager: 1, assistant: 1, squad: 50, coaches: 5, scouts: 7, physios: 3 };
+
+  /** Per-club place limits: people without a place and lists with no free place. Pushes the edits that fix them. */
+  private placeCheck(edits: Edit[]) {
+    const C = this.club, S = this.staff, nClubs = this.clubRowsInClubDat;
+    const lists = Object.keys(this.limits);
+    // the places taken so far, counting the edits already made by validate (slots emptied for a repeat)
+    const emptied = new Set(edits.filter((e: any) => e.t === "club").map((e: any) => `${e.row}|${e.field}|${e.index ?? 0}`));
+    const members = new Map<string, Set<number>>(), free = new Map<string, number[]>();
+    for (let c = 0; c < nClubs; c++) for (const f of lists) {
+      if (!C.hasField(f)) continue;
+      const n = C.field(f).count, set = new Set<number>(), fr: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const x = C.get(c, f, i) as number;
+        if (emptied.has(`${c}|${f}|${i}`) || x < 0) fr.push(i); else set.add(x);
+      }
+      members.set(c + "|" + f, set); free.set(c + "|" + f, fr);
+    }
+    const out = { noPlace: 0, noPlaceFixable: 0, noPlaceFull: 0, fullLists: 0 };
+    for (let r = 0; r < S.length; r++) {
+      const c = S.get(r, "club") as number;
+      if (c < 0 || c >= nClubs) continue;
+      const need = Session.JOB_LISTS[S.get(r, "club_job") as number];
+      if (!need) continue;
+      for (const f of need) {
+        const m = members.get(c + "|" + f);
+        if (!m || m.has(r)) continue;
+        out.noPlace++;
+        const fr = free.get(c + "|" + f)!;
+        if (fr.length) {
+          const i = fr.shift()!;
+          m.add(r);
+          edits.push({ t: "club", row: c, field: f, index: this.club.field(f).count > 1 ? i : undefined, value: r });
+          out.noPlaceFixable++;
+        } else out.noPlaceFull++;
+      }
+    }
+    for (const [k, fr] of free) if (fr.length === 0 && this.limits[k.split("|")[1]] > 1) out.fullLists++;
+    return out;
   }
 
   /** The people of a club's lists (players first), as in "Squad & Staff List" */

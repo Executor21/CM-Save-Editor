@@ -1429,6 +1429,13 @@ async function validateView(): Promise<HTMLElement> {
     ${line(L("Εικονικοί παίκτες του παιχνιδιού (μένουν)", "The game's virtual players (left alone)"), v.virtual, false)}
     ${line(L("Παίκτες σε ρόστερ άλλου συλλόγου (μόνο αναφορά)", "Players in another club's squad (report only)"), v.wrongClub, false)}
   </tbody></table>`)));
+  d.appendChild(box(L("Θέσεις ανά σύλλογο", "Places Per Club"), html(`<table><tbody>
+    ${line(L("Όρια: ρόστερ 50, προπονητές 5, scouts 7, φυσιοθεραπευτές 3, διευθυντές 3, πρόεδρος / μάνατζερ / βοηθός 1", "Limits: Squad 50, Coaches 5, Scouts 7, Physios 3, Directors 3, Chairman / Manager / Assistant 1"), 0, false).replace("<td>0</td>", "<td></td>")}
+    ${line(L("Άνθρωποι με θέση εργασίας σε σύλλογο αλλά χωρίς θέση στη λίστα του", "People with a club job but no place in the club's list"), v.noPlace)}
+    ${line(L("… διορθώνονται (υπάρχει ελεύθερη θέση)", "… fixable (a free place exists)"), v.noPlaceFixable, false)}
+    ${line(L("… η λίστα είναι γεμάτη (μόνο αναφορά)", "… the list is full (report only)"), v.noPlaceFull)}
+    ${line(L("Γεμάτες λίστες συλλόγων (πάνω από 1 θέση)", "Full club lists (more than 1 place)"), v.fullLists, false)}
+  </tbody></table>`)));
   d.appendChild(box("Preferences.dat", html(`<table><tbody>
     ${line(L("Εγγραφές", "Records"), v.prefs, false)}
     ${line(L("Άκυρα IDs προσώπων", "Invalid staff IDs"), v.prefStaffBad)}
@@ -1437,15 +1444,15 @@ async function validateView(): Promise<HTMLElement> {
     ${line(L("Διπλοί σύλλογοι", "Duplicate clubs"), v.prefClubDup)}
   </tbody></table>`)));
   const row = document.createElement("div"); row.className = "presets";
-  const fix = btn(v.fixes ? L(`Διόρθωση (${v.fixes} θέσεις αδειάζουν)`, `Fix (${v.fixes} slots emptied)`) : L("Δεν χρειάζεται διόρθωση", "Nothing to fix"), async () => {
+  const fix = btn(v.fixes ? L(`Διόρθωση (${v.fixes} θέσεις αλλάζουν)`, `Fix (${v.fixes} slots changed)`) : L("Δεν χρειάζεται διόρθωση", "Nothing to fix"), async () => {
     const n = await call("validateFix", L("Validate: διόρθωση", "Validate: fix"));
     toast(L(`Διορθώθηκαν ${n} θέσεις. Αναίρεση με Ctrl+Z.`, `${n} slots fixed. Undo with Ctrl+Z.`));
     await refresh();
   }, "primary");
   fix.disabled = !v.fixes;
   row.append(fix, btn(L("Κλείσιμο", "Close"), closeModal));
-  d.append(row, html(`<p class="hint">${L("Η διόρθωση αδειάζει (−1) κάθε θέση με άκυρο ή διπλό ID. Οι εικονικοί παίκτες (IDs μετά το τελευταίο πρόσωπο) είναι του ίδιου του παιχνιδιού για τους αγώνες και τους σβήνει μόνο του, γι' αυτό δεν πειράζονται.",
-    "Fix empties (−1) every slot with an invalid or duplicate ID. The virtual players (IDs past the last person) belong to the game itself for matches and it removes them itself, so they are left alone.")}</p>`));
+  d.append(row, html(`<p class="hint">${L("Η διόρθωση αδειάζει (−1) κάθε θέση με άκυρο ή διπλό ID και βάζει όποιον έχει θέση εργασίας σε σύλλογο αλλά όχι θέση στη λίστα σε μια ελεύθερη θέση της σωστής λίστας (αν η λίστα είναι γεμάτη, μόνο αναφορά: κανείς δεν βγαίνει και κανείς δεν προστίθεται πάνω από το όριο). Οι εικονικοί παίκτες (IDs μετά το τελευταίο πρόσωπο) είναι του ίδιου του παιχνιδιού για τους αγώνες και τους σβήνει μόνο του, γι' αυτό δεν πειράζονται.",
+    "Fix empties (−1) every slot with an invalid or duplicate ID, and puts each person with a club job but no place into a free place of the right list (a full list is only reported: the person is never moved out, and nobody is added beyond the limits). The virtual players (IDs past the last person) belong to the game itself for matches and it removes them itself, so they are left alone.")}</p>`));
   return d;
 }
 

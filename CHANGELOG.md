@@ -1,5 +1,9 @@
 # Changelog — CM Save Editor
 
+## 0.5
+- **Places Per Club in Validate.** Limits from the game: squad 50, coaches 5, scouts 7, physios 3, directors 3, chairman / manager / assistant 1. A person with a club job who is in no place of the right list ("no place", which can stop the game) is put into a free place of that list; if the list is full he is only reported, and nobody is added beyond a limit. The same player twice in one list is emptied (as before); a player in the squad lists of two clubs is only reported.
+- Tested on a CM 01/02 save, not in the game.
+
 ## 0.4
 - **Windows 7 / 8 / 8.1 builds** (Electron 22, the last version that runs there): `... Win7 x64.exe` and `... Win7 x32.exe` next to the normal ones. Same program and version; build them with `npm run dist:win7`.
 - **English is the default language** (Greek: View > Ελληνικά).

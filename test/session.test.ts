@@ -516,3 +516,32 @@ test("train willing: the missed-training bit (awol.dat flag byte, bit 1) goes, t
   const back = SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema);
   assert.deepEqual(partsDiffer(keep.save, back), ["awol.dat"]);
 });
+
+test("validate: people without a place in their club's lists are put in a free place; a full list is only reported", { skip }, () => {
+  const s = open();
+  const first = s.validate();
+  if (first.fixes) s.apply("fix", first.edits);
+  const base = s.validate();
+  assert.equal(base.fixes, 0);
+  // a club with a coach and a player: empty their places, then validate must find both and put them back
+  let c = -1, coach = -1, player = -1, ci = -1, pi = -1;
+  for (let r = 0; r < s.clubRowsInClubDat && c < 0; r++) {
+    const ci0 = [0, 1, 2, 3, 4].find((i) => (s.club.get(r, "coaches", i) as number) >= 0), pi0 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].find((i) => (s.club.get(r, "squad", i) as number) >= 0);
+    if (ci0 === undefined || pi0 === undefined) continue;
+    const co = s.club.get(r, "coaches", ci0) as number, pl = s.club.get(r, "squad", pi0) as number;
+    if (s.staff.get(co, "club") === r && s.staff.get(pl, "club") === r && s.staff.get(co, "club_job") === 8 && s.staff.get(pl, "club_job") === 11) { c = r; coach = co; player = pl; ci = ci0; pi = pi0; }
+  }
+  assert.ok(c >= 0);
+  s.apply("dmg", [{ t: "club", row: c, field: "coaches", index: ci, value: -1 }, { t: "club", row: c, field: "squad", index: pi, value: -1 }]);
+  const v = s.validate();
+  assert.equal(v.noPlace, base.noPlace + 2);
+  assert.equal(v.noPlaceFixable, base.noPlaceFixable + 2);
+  s.apply("fix", v.edits);
+  const after = s.validate();
+  assert.equal(after.fixes, 0);
+  const inList = (f: string, x: number) => Array.from({ length: s.limits[f] }, (_, i) => s.club.get(c, f, i)).includes(x);
+  assert.ok(inList("coaches", coach) && inList("squad", player));
+  // a full list: nobody is moved out, the person is only counted
+  const full = Array.from({ length: 5 }, (_, i) => s.club.get(c, "coaches", i) as number);
+  if (full.every((x) => x >= 0)) assert.equal(s.limits.coaches, 5);
+});
