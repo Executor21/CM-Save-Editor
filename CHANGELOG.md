@@ -1,5 +1,8 @@
 # Changelog — CM Save Editor
 
+## 0.6
+- **Shared library.** The save and database reader (`src/cm0102-core`) is now a copy of cm0102-core 1.1 instead of a copy of 0.2; the app has no code of its own for it any more. No change for you: same files read and written (an unchanged save is written back byte for byte). Rounded version number (0.6).
+
 ## 0.5
 - **Places Per Club in Validate.** Limits from the game: squad 50, coaches 5, scouts 7, physios 3, directors 3, chairman / manager / assistant 1. A person with a club job who is in no place of the right list ("no place", which can stop the game) is put into a free place of that list; if the list is full he is only reported, and nobody is added beyond a limit. The same player twice in one list is emptied (as before); a player in the squad lists of two clubs is only reported.
 - Tested on a CM 01/02 save, not in the game.

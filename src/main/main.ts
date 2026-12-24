@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, Menu, nativeImage } from "electron";
 import * as fs from "fs";
 import * as path from "path";
-import { SaveGame, loadSchema, Schema } from "../../lib/cm0102-core/index";
-import { writeSave } from "../../lib/cm0102-core/node/io";
+import { SaveGame, loadSchema, Schema } from "../cm0102-core/index";
+import { writeSave } from "../cm0102-core/node/io";
 import { Session, Edit, APP_NAME } from "../core/session";
 
 let win: BrowserWindow | null = null;

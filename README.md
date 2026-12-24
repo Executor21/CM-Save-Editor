@@ -1,4 +1,4 @@
-# CM Save Editor 0.5
+# CM Save Editor 0.6
 
 Επεξεργασία saved games του **Championship Manager 01/02** και του **CM 01/02 Bosman Edition**. Windows, portable exe.
 Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.2.0 (στο `lib/cm0102-core`).

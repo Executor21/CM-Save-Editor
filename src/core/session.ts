@@ -7,7 +7,7 @@ import {
   SaveGame, Table, Schema, CmDate, CMError, staffName, ratingContext, playerRating, rawForRating, ratingRange,
   isRelativeField, isScaled, ageOn, cmDateToYmd, ymdToCmDate, shortPosition, positionRatingsOf, POSITION_FIELDS,
   canEncodeText, compareCmDates, ratingFromRaw, sectionTable,
-} from "../../lib/cm0102-core/index";
+} from "../cm0102-core/index";
 import { writePls, readPls, PlsPerson } from "./pls";
 import { injuryName } from "./injuryNames";
 import { extend, awolTable, fitnessTable, injuryTable, INJURY_FREE, NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES } from "./layouts";

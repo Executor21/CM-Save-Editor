@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { SaveGame, loadSchema, playerRating, ratingContext } from "../lib/cm0102-core/index";
-import { writeSave } from "../lib/cm0102-core/node/io";
+import { SaveGame, loadSchema, playerRating, ratingContext } from "../src/cm0102-core/index";
+import { writeSave } from "../src/cm0102-core/node/io";
 import { Session, ATTRIBUTES } from "../src/core/session";
 
 const DIR = process.env.CM_TEST_SAVES ?? "/mnt/project-files/Saves";

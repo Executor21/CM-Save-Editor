@@ -3,7 +3,7 @@
  * and checked on real saves (see the notes at each one). A table is "extended": the same rows and bytes as the core's
  * table, with these extra fields laid over them, so a change through either is the same change.
  */
-import { SaveGame, Table, Field, FieldType, RecordLayout } from "../../lib/cm0102-core/index";
+import { SaveGame, Table, Field, FieldType, RecordLayout } from "../cm0102-core/index";
 
 type Extra = [name: string, offset: number, type: FieldType, count?: number];
 const SIZE: Record<string, number> = { text: 26,  u8: 1, s8: 1, s16: 2, u16: 2, s32: 4, u32: 4, link: 4, f32: 4, f64: 8, s64: 8, date: 8 };
