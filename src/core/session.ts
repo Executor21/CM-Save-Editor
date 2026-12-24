@@ -215,26 +215,31 @@ export class Session {
   }
 
   // ---------------------------------------------------------------- search
-  search(text: string, limit = 300): SearchHit[] {
+  private byName: number[] | null = null;     // everybody, A to Z (names do not change while a save is open)
+
+  /** Everybody whose name has all the words: names that start with the first word first, then by ability. No text: everybody, A to Z. */
+  findPeople(text: string): { row: number; name: string }[] {
     const words = norm(text).split(/\s+/).filter(Boolean);
-    if (!words.length || words.join("").length < 2) return [];
-    const out: SearchHit[] = [];
-    const today = this.gameDate;
-    for (let c = 0; c < this.club.length && out.length < 60; c++) {
-      if (!words.every((w) => this.clubKeys[c].includes(w))) continue;
-      const nat = c >= this.clubRowsInClubDat;
-      out.push({ kind: "club", row: c, name: this.clubName(c), detail: nat ? "national" : "club", nation: this.nationName(this.club.link(c, "nation", this.nation)) });
+    if (!words.length) {
+      if (!this.byName) {
+        const key = this.names.map(norm);
+        this.byName = [...key.keys()].filter((r) => key[r].trim()).sort((a, b) => (key[a] < key[b] ? -1 : key[a] > key[b] ? 1 : a - b));
+      }
+      return this.byName.map((row) => ({ row, name: this.names[row] }));
     }
-    const people: SearchHit[] = [];
+    const out: { row: number; name: string; rank: number; ca: number }[] = [];
     for (let r = 0; r < this.keys.length; r++) {
       if (!words.every((w) => this.keys[r].includes(w))) continue;
-      people.push(this.personHit(r, today));
-      if (people.length >= limit) break;
+      out.push({ row: r, name: this.names[r], rank: norm(this.names[r]).split(" ").some((p) => p.startsWith(words[0])) ? 0 : 1, ca: this.abilityOf(r) ?? -1 });
     }
-    // exact surname / name matches first, then by ability
-    const starts = (h: SearchHit) => (norm(h.name).split(" ").some((p) => p.startsWith(words[0])) ? 0 : 1);
-    people.sort((a, b) => starts(a) - starts(b) || (b.ca ?? -1) - (a.ca ?? -1));
-    return out.concat(people);
+    return out.sort((a, b) => a.rank - b.rank || b.ca - a.ca).map(({ row, name }) => ({ row, name }));
+  }
+
+  private abilityOf(r: number): number | undefined {
+    const p = this.staff.link(r, "player", this.player);
+    if (p >= 0) return this.player.get(p, "current_ability");
+    const q = this.nonPlayer ? this.staff.link(r, "non_player", this.nonPlayer) : -1;
+    return q >= 0 ? this.nonPlayer!.get(q, "current_ability") : undefined;
   }
 
   /** List items (as search gives them) for staff rows, e.g. a shortlist */
@@ -243,10 +248,7 @@ export class Session {
   private personHit(r: number, today: CmDate): SearchHit {
     const s = this.staff;
     const p = s.link(r, "player", this.player);
-    const q = this.nonPlayer ? s.link(r, "non_player", this.nonPlayer) : -1;
-    let ca: number | undefined, pos: string | undefined;
-    if (p >= 0) { ca = this.player.get(p, "current_ability"); pos = shortPosition(positionRatingsOf((f) => this.player.get(p, f))); }
-    else if (q >= 0) ca = this.nonPlayer!.get(q, "current_ability");
+    const ca = this.abilityOf(r), pos = p >= 0 ? shortPosition(positionRatingsOf((f) => this.player.get(p, f))) : undefined;
     return {
       kind: "person", row: r, name: this.names[r], detail: p >= 0 ? "player" : "staff", pos,
       club: this.clubName(s.link(r, "club", this.club)), nation: this.nationName(s.link(r, "nation", this.nation)),

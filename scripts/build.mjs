@@ -15,5 +15,5 @@ if (what === "test") {
   await build({ ...node, entryPoints: ["src/main/preload.ts"], outfile: "dist/main/preload.js" });
   await build({ entryPoints: ["src/renderer/app.ts"], outfile: "dist/renderer/app.js", bundle: true, platform: "browser", format: "iife", target: W7 ? "chrome108" : "chrome120", logLevel: "warning" });
   fs.copyFileSync("src/main/schema.json", "dist/main/schema.json");
-  for (const f of ["index.html", "style.css", "icon.png", "titlecase.js"]) fs.copyFileSync("src/renderer/" + f, "dist/renderer/" + f);
+  for (const f of ["index.html", "style.css", "icon.png", "titlecase.js", "longlist.js"]) fs.copyFileSync("src/renderer/" + f, "dist/renderer/" + f);
 }

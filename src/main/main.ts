@@ -60,7 +60,7 @@ const calls: Record<string, (...a: any[]) => any> = {
   info,
   state,
   nations: () => need().nations(),
-  search: (q: string) => need().search(q),
+  findPeople: (q: string) => need().findPeople(q),
   person: (r: number) => need().person(r),
   club: (c: number) => need().clubView(c),
   clubsOf: (n: number) => need().clubsOf(n),

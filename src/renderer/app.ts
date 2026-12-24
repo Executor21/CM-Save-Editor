@@ -64,6 +64,22 @@ async function busy<X>(text: string, f: () => Promise<X>): Promise<X> {
   await new Promise((r) => setTimeout(r, 30));   // let the overlay paint before a long call
   try { return await f(); } finally { $("busy").classList.add("hidden"); }
 }
+declare function longList(body: HTMLElement, o: { total: number; row: (i: number) => HTMLElement; scroller?: HTMLElement; key?: string; sig?: string; current?: number }): { show(i: number): void; refresh(): void };
+type Hit = { row: number; name: string; pos?: string; club: string; nation: string };
+/** Details of the people whose rows are in the page: asked for together, kept until the next change */
+let waiting = new Map<number, ((h: Hit) => void)[]>();
+function withHit(row: number, put: (h: Hit) => void): void {
+  const known: Map<number, Hit> = S.cache.hits ?? (S.cache.hits = new Map());
+  const h = known.get(row);
+  if (h) { put(h); return; }
+  if (!waiting.size) queueMicrotask(async () => {
+    const asked = waiting; waiting = new Map();
+    let hits: Hit[] = [];
+    try { hits = await call("hits", [...asked.keys()]); } catch { return; }   // the save was closed meanwhile
+    for (const x of hits) { known.set(x.row, x); for (const f of asked.get(x.row) ?? []) f(x); }
+  });
+  waiting.set(row, [...(waiting.get(row) ?? []), put]);
+}
 async function cached(key: string, f: () => Promise<any>): Promise<any> { if (!(key in S.cache)) S.cache[key] = await f(); return S.cache[key]; }
 
 // ---------------------------------------------------------------- labels of fields
@@ -285,28 +301,35 @@ async function renderList(): Promise<void> {
     pane.append(items);
     return;
   }
-  const rows: number[] = [];
-  const add = (name: string, extra: string, onclick: () => void, sel: boolean, cls = "") => {
+  const rows: number[] = [], made: (() => HTMLElement)[] = [];   // every row of the list; longList makes the ones near the view
+  const item = (name: string, extra: string, onclick: () => void, sel: boolean, cls = "") => {
     const d = document.createElement("div");
     d.className = "item" + (sel ? " sel" : "") + (cls ? " " + cls : "");
     d.innerHTML = `<span class="n">${esc(name)}</span><span class="x">${esc(extra)}</span>`;
     d.onclick = onclick;
-    items.appendChild(d);
+    return d;
   };
-  const grp = (t: string) => items.appendChild(html(`<div class="item grp">${esc(t)}</div>`));
+  const add = (...a: Parameters<typeof item>) => { made.push(() => item(...a)); };
+  const addPerson = (row: number, name: string) => {
+    rows.push(row);
+    made.push(() => {
+      const d = item(name, "", () => selectPerson(row), S.person === row);
+      withHit(row, (h) => { d.lastElementChild!.textContent = [h.pos ?? "", h.club].filter(Boolean).join(" · "); });
+      return d;
+    });
+  };
+  const grp = (t: string) => { made.push(() => html(`<div class="item grp">${esc(t)}</div>`)); };
   const norm = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
   if (S.listMode === "people") {
-    if (S.q.length >= 2) {
-      const hits: any[] = (await call("search", S.q)).filter((h: any) => h.kind === "person");
-      if (token !== listToken) return;
-      for (const h of hits) { rows.push(h.row); add(h.name, [h.pos ?? "", h.club].filter(Boolean).join(" · "), () => selectPerson(h.row), S.person === h.row); }
-      count.textContent = hits.length >= 300 ? L("Οι πρώτοι 300 (γράψε περισσότερα)", "First 300 (type more)") : L(`${hits.length} πρόσωπα`, `${hits.length} matching items`);
-    } else count.textContent = L("Γράψε όνομα (τουλάχιστον 2 γράμματα).", "Type a name (at least 2 letters).");
+    const found: { row: number; name: string }[] = await cached(`find:${S.q}`, () => call("findPeople", S.q));
+    if (token !== listToken) return;
+    for (const h of found) addPerson(h.row, h.name);
+    count.textContent = L(`${found.length} πρόσωπα`, `${found.length} matching items`);
   } else if (S.listMode === "short") {
     const hits: any[] = S.short.length ? await call("hits", S.short) : [];
     if (token !== listToken) return;
-    for (const h of hits) { rows.push(h.row); add(h.name, [h.pos ?? "", h.club].filter(Boolean).join(" · "), () => selectPerson(h.row), S.person === h.row); }
+    for (const h of hits) addPerson(h.row, h.name);
     if (!hits.length) items.appendChild(html(`<p class="hint">${L("Η shortlist είναι άδεια. Άνοιξε ένα .pls (Εργαλεία) ή πρόσθεσε το τρέχον πρόσωπο.", "The shortlist is empty. Open a .pls (Tools) or add the current person.")}</p>`));
     count.textContent = L(`${hits.length} στη shortlist`, `${hits.length} in the shortlist`) + (S.shortFrom ? ` · ${S.shortFrom}` : "");
   } else if (S.squad >= 0) {
@@ -326,10 +349,12 @@ async function renderList(): Promise<void> {
     const clubs: any[] = await cached("clubs:-1", () => call("clubsOf", -1));
     if (token !== listToken) return;
     const list = clubs.filter((c) => !S.q || norm(c.name).includes(norm(S.q)));
-    for (const c of list.slice(0, 2000)) add(c.name, c.national ? L("εθνική", "national") : c.division, () => showSquad(c.row), false);
+    for (const c of list) add(c.name, c.national ? L("εθνική", "national") : c.division, () => showSquad(c.row), false);
     count.textContent = L(`${list.length} σύλλογοι`, `${list.length} matching items`);
   }
   S.listRows = rows;
+  const body = document.createElement("div");
+  if (made.length) items.prepend(body);
   // the search box, Players/Staff vs Clubs, Search
   const input = document.createElement("input"); input.className = "in search"; input.type = "search"; input.spellcheck = false; input.value = S.q;
   input.placeholder = S.listMode === "people" ? L("Όνομα παίκτη ή προσώπου…", "Player or staff name…") : L("Όνομα συλλόγου…", "Club name…");
@@ -355,6 +380,7 @@ async function renderList(): Promise<void> {
   pane.innerHTML = "";
   pane.append(items, foot);
   pane.dataset.list = listKey();
+  if (made.length) longList(body, { total: made.length, row: (i) => made[i](), scroller: items }).refresh();
   if (sameList) items.scrollTop = keepScroll;
   if (hadFocus) { input.focus(); if (caret !== null) input.setSelectionRange(caret, caret); }
 }
@@ -971,7 +997,7 @@ async function pick(kind: "club" | "person" | "nation", heading: string): Promis
     const box = document.createElement("div"); box.className = "askbox card pickbox";
     box.appendChild(html(`<h3>${esc(heading)}</h3>`));
     const input = document.createElement("input"); input.className = "in search"; input.type = "search"; input.spellcheck = false;
-    input.placeholder = kind === "person" ? L("Όνομα (τουλάχιστον 2 γράμματα)…", "Name (at least 2 letters)…") : L("Φίλτρο…", "Filter…");
+    input.placeholder = L("Φίλτρο…", "Filter…");
     const list = document.createElement("div"); list.className = "items picklist";
     const done = (v: number | null) => { wrap.remove(); document.removeEventListener("keydown", key, true); res(v); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); done(null); } };
@@ -981,20 +1007,22 @@ async function pick(kind: "club" | "person" | "nation", heading: string): Promis
       const t = ++token, q = input.value.trim();
       let rows: { row: number; name: string; extra: string }[] = [];
       if (kind === "person") {
-        if (q.length >= 2) rows = (await call("search", q)).filter((h: any) => h.kind === "person").map((h: any) => ({ row: h.row, name: h.name, extra: [h.club, h.nation].filter(Boolean).join(" · ") }));
+        rows = (await cached(`find:${q}`, () => call("findPeople", q))).map((h: any) => ({ row: h.row, name: h.name, extra: "" }));
       } else if (kind === "club") {
         const all: any[] = await cached("clubs:-1", () => call("clubsOf", -1));
-        rows = all.filter((c) => !q || norm(c.name).includes(norm(q))).slice(0, 400).map((c) => ({ row: c.row, name: c.name, extra: c.national ? L("εθνική", "national") : c.division }));
+        rows = all.filter((c) => !q || norm(c.name).includes(norm(q))).map((c) => ({ row: c.row, name: c.name, extra: c.national ? L("εθνική", "national") : c.division }));
       } else rows = S.nations.filter((n) => !q || norm(n.name).includes(norm(q))).map((n) => ({ row: n.row, name: n.name, extra: n.eu ? L("ΕΕ", "EU") : "" }));
       if (t !== token) return;
-      list.innerHTML = "";
-      for (const r of rows) {
-        const d = document.createElement("div"); d.className = "item";
+      if (!rows.length) { list.innerHTML = `<p class="hint">${L("Τίποτα.", "Nothing.")}</p>`; return; }
+      const body = document.createElement("div");
+      list.replaceChildren(body); list.scrollTop = 0;
+      longList(body, { total: rows.length, scroller: list, row: (i) => {
+        const r = rows[i], d = document.createElement("div"); d.className = "item";
         d.innerHTML = `<span class="n">${esc(r.name)}</span><span class="x">${esc(r.extra)}</span>`;
+        if (kind === "person") withHit(r.row, (h) => { d.lastElementChild!.textContent = [h.club, h.nation].filter(Boolean).join(" · "); });
         d.onclick = () => done(r.row);
-        list.appendChild(d);
-      }
-      if (!rows.length) list.innerHTML = `<p class="hint">${kind === "person" && q.length < 2 ? L("Γράψε όνομα.", "Type a name.") : L("Τίποτα.", "Nothing.")}</p>`;
+        return d;
+      } }).refresh();
     };
     let tm: any = null;
     input.addEventListener("input", () => { clearTimeout(tm); tm = setTimeout(fill, 200); });

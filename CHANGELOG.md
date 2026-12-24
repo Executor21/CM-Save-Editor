@@ -1,5 +1,10 @@
 # Changelog — CM Save Editor
 
+## 0.9
+- **Every list opens whole, with a scroll bar.** Players/Staff shows everybody in the save from A to Z as soon as it opens; typing (one letter is enough) narrows the list. Before, it was empty until two letters were typed and stopped at 300 people.
+- Clubs is not cut at 2,000 any more. The windows that choose a person or a club also show the whole list (they asked for two letters, or stopped at 400).
+- Export To CSV and Save The List As .pls write everybody in the list on the left, so choose or type first when you want only some of them.
+
 ## 0.8
 - **Fix:** opening or closing a save clears the shortlist, the Custom Command scope and the club of the Injuries window: they pointed to people of the save that was open before.
 - **Fix, Unsaved Changes:** a cured injury names the right person and the injury; a competition opens on its own page (award, club or nation).

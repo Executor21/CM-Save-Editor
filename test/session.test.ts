@@ -47,7 +47,7 @@ test("every save opens and is indexed", { skip }, () => {
     const i = s.info();
     assert.ok(i.people > 1000 && i.players > 1000 && i.clubs > 100, f);
     assert.deepEqual(i.missing, [], f);
-    assert.ok(s.search("ronaldo").length > 0, f);
+    assert.ok(s.findPeople("ronaldo").length > 0, f);
   }
 });
 
@@ -450,7 +450,7 @@ test("club unhappiness: unhappy people of a club are listed and cleared by the c
 
 test(".pls: written like CM Scout writes it, read back, matched to the save's people", { skip }, () => {
   const s = open();
-  const rows = s.search("an", 400).filter((h) => h.kind === "person" && h.detail === "player").slice(0, 40).map((h) => h.row);
+  const rows = s.hitsOf(s.findPeople("an").map((h) => h.row)).filter((h) => h.detail === "player").slice(0, 40).map((h) => h.row);
   const bytes = s.plsBytes(rows);
   assert.ok(rows.length === 40);
   assert.equal(bytes.length, 0x173 + rows.length * 45 + 186);
@@ -545,4 +545,14 @@ test("validate: people without a place in their club's lists are put in a free p
   // a full list: nobody is moved out, the person is only counted
   const full = Array.from({ length: 5 }, (_, i) => s.club.get(c, "coaches", i) as number);
   if (full.every((x) => x >= 0)) assert.equal(s.limits.coaches, 5);
+});
+
+test("the list of people is whole", { skip }, () => {
+  const s = open();
+  const all = s.findPeople(""), names = s.hitsOf([...Array(s.staff.length).keys()]).filter((h) => h.name.trim());
+  assert.equal(all.length, names.length);
+  assert.equal(new Set(all.map((h) => h.row)).size, all.length);
+  const a = s.findPeople("a");
+  assert.ok(a.length > 300 && a.length <= all.length);
+  assert.ok(s.findPeople("an").every((h) => a.some((x) => x.row === h.row)));
 });
