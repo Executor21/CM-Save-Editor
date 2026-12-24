@@ -82,7 +82,9 @@ export class SaveGame {
       // in a save the rating fields hold relative bytes of the rule's type (s8), not the database's 0-20 (u8)
       const rel = new Set(def.ratings.fields.map((f) => f.name));
       const fields = L.fields.map((f) => (rel.has(f.name) ? { ...f, type: def.ratings!.type as FieldType } : f));
-      L = { ...L, name: L.name, fields, byName: new Map(fields.map((f) => [f.name, f])) };
+      const byField = new Map(L.fields.map((f, i) => [f, fields[i]]));
+      // the other names of a field (aliases of an older schema.json, names of an older program) keep pointing at it
+      L = { ...L, name: L.name, fields, byName: new Map([...L.byName].map(([n, f]) => [n, byField.get(f) ?? f])) };
     }
     const parts = def.parts.map((pn) => {
       if (!this.container.has(pn)) throw new CMError(`the save has no part ${pn}`, "sav_part");

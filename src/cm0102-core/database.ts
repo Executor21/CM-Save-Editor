@@ -15,6 +15,9 @@
  */
 import { CMError } from "./errors";
 import { Schema, recordLayout, RecordLayout } from "./schema";
+
+/** database files get the names and signs of CM Database Tool (schema.ts OVERLAYS) on top of schema.json */
+const DB = { dbNames: true };
 import { Table, TablePart } from "./table";
 import { decodeText } from "./text";
 
@@ -105,13 +108,13 @@ export class Database {
     if (hit) return hit;
     const info = this.tableIdInfo(e.tableId);
     if (!info) throw new CMError(`index.dat: table id ${e.tableId} is not in schema.json`, "db_table");
-    let L = recordLayout(this.schema, info.record);
+    let L = recordLayout(this.schema, info.record, DB);
     const formats = (this.schema as any).database_formats as { table_id: number; format: number; record: string }[] | undefined;
     const alt = formats?.find((x) => x.table_id === e.tableId && x.format === e.format);
-    if (alt && !info.formats.includes(e.format)) L = recordLayout(this.schema, alt.record);
+    if (alt && !info.formats.includes(e.format)) L = recordLayout(this.schema, alt.record, DB);
     else if (info.table === "staff") {
       // the 157-byte database form, or the 110-byte save form: the one that ends where the next table of the file starts
-      const save = recordLayout(this.schema, this.schema.tables.staff.save!.record);
+      const save = recordLayout(this.schema, this.schema.tables.staff.save!.record, DB);
       const end = this.nextOffset(e);
       if (e.count > 0 && end !== null && e.offset + e.count * save.size === end && e.offset + e.count * L.size !== end) L = save;
     }
@@ -124,7 +127,7 @@ export class Database {
   get staffForm(): "file" | "save" | null {
     const e = this.entries.find((x) => x.tableId === 6);
     if (!e) return null;
-    return this.entryLayout(e).size === recordLayout(this.schema, "staff_file").size ? "file" : "save";
+    return this.entryLayout(e).size === recordLayout(this.schema, "staff_file", DB).size ? "file" : "save";
   }
 
   /** the offset of the next table in the same file, or its size */
