@@ -1,5 +1,8 @@
 # Changelog — CM Save Editor
 
+## 0.7
+- No change for users: built on cm0102-core 1.3 (shared library; the code this app uses from it is unchanged). Checked: every cell of every column and every saved byte are the same as in 0.6.
+
 ## 0.6
 - **Shared library.** The save and database reader (`src/cm0102-core`) is now a copy of cm0102-core 1.1 instead of a copy of 0.2; the app has no code of its own for it any more. No change for you: same files read and written (an unchanged save is written back byte for byte). Rounded version number (0.6).
 
