@@ -118,6 +118,8 @@ export class Session {
   readonly fitness: Table | null; readonly injuries: Table | null; readonly awol: Table | null;
   readonly staffComp: Table; readonly city: Table | null; readonly colour: Table | null;
   private fitnessOf = new Map<number, number>();   // staff row -> fitness record (staff id)
+  /** the person of each entry of the injury list, as the save was opened (a cured injury no longer names him) */
+  private readonly staffOfInjury = new Map<number, number>();
   private staffOfPrefs = new Map<number, number>();
   private names: string[] = [];            // display name of each staff row
   private keys: string[] = [];             // search form of it
@@ -163,7 +165,7 @@ export class Session {
       if (p >= 0) this.staffOfPlayer.set(p, r);
       if (this.nonPlayer) { const q = s.link(r, "non_player", this.nonPlayer); if (q >= 0) this.staffOfNonPlayer.set(q, r); }
       if (this.prefs) { const q = s.link(r, "prefs", this.prefs); if (q >= 0) this.staffOfPrefs.set(q, r); }
-      if (this.fitness) { const id = s.get(r, "id"); if (id >= 0 && id < this.fitness.length) this.fitnessOf.set(r, id); }
+      if (this.fitness) { const id = s.get(r, "id"); if (id >= 0 && id < this.fitness.length) { this.fitnessOf.set(r, id); const e = this.injuries ? this.fitness.get(id, "injury") as number : -1; if (e >= 0) this.staffOfInjury.set(e, r); } }
     }
     if (this.contract) {
       for (let c = 0; c < this.contract.length; c++) {
@@ -1209,12 +1211,12 @@ export class Session {
 
   get dirty(): boolean { return this.raw().size > 0; }
 
-  private whoOf(t: TableKey, row: number): { kind: "person" | "club" | "nation" | "referee" | "comp"; row: number; name: string } {
+  private whoOf(t: TableKey, row: number): { kind: "person" | "club" | "nation" | "referee" | "comp"; row: number; name: string; ck?: "award" | "club" | "nation" } {
     if (t === "club" || t === "finance") return { kind: "club", row, name: this.clubName(row) };
     if (t === "nation") return { kind: "nation", row, name: this.nationName(row) };
     if (t === "official") return { kind: "referee", row, name: this.refereeView(row).name };
-    if (t === "club_comp") return { kind: "comp", row, name: String(this.clubComp.get(row, "name")) };
-    if (t === "staff_comp") return { kind: "comp", row, name: String(this.staffComp.get(row, "name")) };
+    if (t === "club_comp") return { kind: "comp", ck: row < this.clubComp.parts[0].rows ? "club" : "nation", row, name: String(this.clubComp.get(row, "name")) };
+    if (t === "staff_comp") return { kind: "comp", ck: "award", row, name: String(this.staffComp.get(row, "name")) };
     if (t === "city") return { kind: "club", row: -1, name: String(this.city!.get(row, "name")) };
     if (t === "stadium") {
       for (let c = 0; c < this.club.length; c++) if (this.club.get(c, "stadium") === row) return { kind: "club", row: c, name: `${this.clubName(c)} (${this.stadium!.get(row, "name")})` };
@@ -1223,6 +1225,7 @@ export class Session {
     let s = row;
     if (t === "prefs") s = this.staffOfPrefs.get(row) ?? -1;
     if (t === "fitness") { s = -1; for (const [r, f] of this.fitnessOf) if (f === row) { s = r; break; } }
+    if (t === "injury") s = this.staffOfInjury.get(row) ?? -1;
     if (t === "player") s = this.staffOfPlayer.get(row) ?? -1;
     if (t === "non_player") s = this.staffOfNonPlayer.get(row) ?? -1;
     if (t === "contract") s = this.contract!.link(row, "staff", this.staff);
@@ -1235,6 +1238,8 @@ export class Session {
     if (field === "nation" || field === "nation2" || (t === "nation" && field === "rivals")) return this.nationName(v) || "—";
     if ((t === "prefs" && field === "clubs") || field === "rival_clubs") return this.clubName(v) || "—";
     if ((t === "prefs" && field === "staff") || field === "liked_staff") return this.personName(v) || "—";
+    if (t === "injury" && field === "type") return v === INJURY_FREE ? "—" : injuryName(v);
+    if (t === "fitness" && field === "injury") return v < 0 ? "—" : `#${v}`;
     if (t === "fitness") return `${(v / 100).toFixed(0)} %`;
     if (field === "colours") return this.colour && v >= 0 && v < this.colour.length ? String(this.colour.get(v, "name")) : "—";
     if (typeof v === "number" && !Number.isInteger(v)) return String(Math.round(v * 1000) / 1000);

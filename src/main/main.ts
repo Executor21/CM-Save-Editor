@@ -35,6 +35,8 @@ function schemaFor(file: string): { schema: Schema; source: string } {
 
 // ---------------------------------------------------------------- the calls of the window
 function need(): Session { if (!session) throw new Error("no save is open"); return session; }
+let schemaSource = "built-in";
+function info() { return { ...need().info(), schema: schemaSource }; }
 function state() {
   const s = session;
   return s ? { open: true, file: s.file, dirty: s.dirty, canUndo: s.canUndo, canRedo: s.canRedo, changes: s.changes().length } : { open: false };
@@ -47,14 +49,15 @@ const calls: Record<string, (...a: any[]) => any> = {
     const { schema, source } = schemaFor(file);
     const save = SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema);
     session = new Session(save, file);
+    schemaSource = source;
     settings.recent = [file, ...settings.recent.filter((f) => f !== file)].slice(0, 8);
     storeSettings();
     win?.setTitle(`${APP_NAME} - ${path.basename(file)}`);
     buildMenu();
-    return { ...session.info(), schema: source };
+    return info();
   },
   close: () => { session = null; win?.setTitle(APP_NAME); buildMenu(); return true; },
-  info: () => need().info(),
+  info,
   state,
   nations: () => need().nations(),
   search: (q: string) => need().search(q),

@@ -1,5 +1,11 @@
 # Changelog — CM Save Editor
 
+## 0.8
+- **Fix:** opening or closing a save clears the shortlist, the Custom Command scope and the club of the Injuries window: they pointed to people of the save that was open before.
+- **Fix, Unsaved Changes:** a cured injury names the right person and the injury; a competition opens on its own page (award, club or nation).
+- **Fix:** the schema line of the save stays after saving.
+- Drag and drop also works in the Windows 7 build. Built on cm0102-core 1.4.
+
 ## 0.7
 - No change for users: built on cm0102-core 1.3 (shared library; the code this app uses from it is unchanged). Checked: every cell of every column and every saved byte are the same as in 0.6.
 

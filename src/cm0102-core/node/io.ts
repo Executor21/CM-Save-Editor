@@ -83,12 +83,14 @@ export function writeFileSafely(target: string, bytes: Uint8Array, opts: WriteOp
   const tmp = prepare(target, bytes, opts.verify);
   let backup: string | null = null;
   if (opts.backup !== false && fs.existsSync(target)) {
-    const bdir = opts.backup ?? path.join(dir, "backups");
-    fs.mkdirSync(bdir, { recursive: true });
-    const ext = path.extname(target);
-    backup = path.join(bdir, `${path.basename(target, ext)} ${stamp()}${ext}`);
-    for (let k = 2; fs.existsSync(backup); k++) backup = path.join(bdir, `${path.basename(target, ext)} ${stamp()} (${k})${ext}`);
-    fs.copyFileSync(target, backup);
+    try {
+      const bdir = opts.backup ?? path.join(dir, "backups");
+      fs.mkdirSync(bdir, { recursive: true });
+      const ext = path.extname(target);
+      backup = path.join(bdir, `${path.basename(target, ext)} ${stamp()}${ext}`);
+      for (let k = 2; fs.existsSync(backup); k++) backup = path.join(bdir, `${path.basename(target, ext)} ${stamp()} (${k})${ext}`);
+      fs.copyFileSync(target, backup);
+    } catch (e) { try { fs.unlinkSync(tmp); } catch { /* ignore */ } throw e; }   // no backup, no write: the temporary file goes too
   }
   replaceFile(tmp, target);
   return backup;

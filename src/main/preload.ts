@@ -7,7 +7,8 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   const f = e.dataTransfer?.files?.[0];
   if (!f) return;
-  try { const p = webUtils.getPathForFile(f); if (p && dropCb) dropCb(p); } catch { /* ignore */ }
+  try { const p = webUtils ? webUtils.getPathForFile(f) : (f as any).path as string;   // Electron 22 (the Windows 7 build) has no webUtils
+    if (p && dropCb) dropCb(p); } catch { /* ignore */ }
 });
 
 contextBridge.exposeInMainWorld("cm", {

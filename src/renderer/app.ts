@@ -83,7 +83,7 @@ const FIELD: Record<string, Txt> = {
   min_attendance: ["Ελάχιστη προσέλευση", "Minimum attendance"], max_attendance: ["Μέγιστη προσέλευση", "Maximum attendance"], last_position: ["Περσινή θέση", "Last season's position"],
   capacity: ["Χωρητικότητα", "Capacity"], seating: ["Καθίσματα", "Seating"], expansion: ["Δυνατότητα επέκτασης", "Expansion capacity"], roof: ["Σκεπή", "Roof"], heating: ["Θέρμανση γηπέδου", "Under-soil heating"],
   morale: ["Ηθικό", "Morale"], caps: ["Συμμετοχές εθνικής", "International caps"], international_goals: ["Γκολ εθνικής", "International goals"],
-  fitness: ["Fitness", "Fitness"], condition: ["Match condition", "Match condition"], eu: ["Μέλος ΕΕ / ΕΟΧ", "EU / EEA member"], development: ["Επίπεδο ανάπτυξης", "State of development"],
+  fitness: ["Fitness", "Fitness"], injury: ["Τραυματισμός", "Injury"], type: ["Είδος τραυματισμού", "Injury type"], condition: ["Match condition", "Match condition"], eu: ["Μέλος ΕΕ / ΕΟΧ", "EU / EEA member"], development: ["Επίπεδο ανάπτυξης", "State of development"],
   importance: ["Σημασία", "Game importance"], league_standard: ["Επίπεδο πρωταθλήματος", "League standard"], uefa: ["Συντελεστής UEFA", "UEFA coefficient"],
   rivals: ["Αντίπαλος", "Rival"], rival_clubs: ["Αντίπαλος", "Rival"], liked_staff: ["Αγαπημένο / αντιπαθές πρόσωπο", "Favourite / disliked person"],
   clubs: ["Αγαπημένος / αντιπαθής σύλλογος", "Favourite / disliked club"], staff: ["Αγαπημένο / αντιπαθές πρόσωπο", "Favourite / disliked person"], level: ["Φήμη", "Reputation"],
@@ -361,6 +361,8 @@ async function renderList(): Promise<void> {
 function listKey(): string { return `${S.listMode}|${S.q}|${S.squad}|${S.listMode === "short" ? S.short.join(",") : ""}`; }
 
 // ---------------------------------------------------------------- open / save
+/** What points to rows of the file that was open: the shortlist, the scope of the Custom Command and the club of the Injuries window */
+function forgetFile(): void { S.short = []; S.shortFrom = ""; customScope = null; injuryClub = -1; }
 async function openFile(file?: string | null): Promise<void> {
   if (S.state.dirty && !(await confirmUi(L("Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν.", "There are unsaved changes."), L("Άνοιγμα χωρίς αυτές", "Open without them"), L("Αν ανοίξεις άλλο save, χάνονται.", "If you open another save they are lost.")))) return;
   file = file ?? (await cm.pickOpen(L("Άνοιγμα save", "Open save")));
@@ -372,6 +374,7 @@ async function openFile(file?: string | null): Promise<void> {
     S.settings = await call("settings");
     S.cache = {}; S.q = ""; S.squad = -1; S.person = -1; S.ref = -1; S.comp = { award: -1, club: -1, nation: -1 };
     S.page = null; S.modal = null; S.tab = "details"; S.listMode = "people";
+    forgetFile();
     changedKeys = new Set();
     await refresh();
     document.querySelector<HTMLInputElement>("#listpane input.search")?.focus();
@@ -382,7 +385,7 @@ async function openFile(file?: string | null): Promise<void> {
 async function closeFile(): Promise<void> {
   if (S.state.dirty && !(await confirmUi(L("Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν.", "There are unsaved changes."), L("Κλείσιμο χωρίς αυτές", "Close without them")))) return;
   await call("close");
-  S.state = { open: false }; S.info = null; S.cache = {}; S.person = -1; S.modal = null; S.page = "home";
+  S.state = { open: false }; S.info = null; S.cache = {}; S.person = -1; S.modal = null; S.page = "home"; forgetFile();
   await renderAll();
 }
 async function doSave(as: boolean): Promise<void> {
@@ -1520,7 +1523,7 @@ async function changesView(): Promise<HTMLElement> {
     const tr = document.createElement("tr");
     const fname = POS[c.field] ?? (c.t === "player" && !FIELD[c.field] ? attrTitle(c.field) : title(c.field));
     tr.innerHTML = `<td><a class="link">${esc(c.who.name)}</a></td><td>${esc(fname)}${c.index !== undefined && c.index !== null && c.index !== "" ? ` ${Number(c.index) + 1}` : ""}${c.t === "contract" ? ` <span class="small">(${L("συμβόλαιο", "contract")})</span>` : c.t === "finance" ? ` <span class="small">(${L("οικονομικά", "finances")})</span>` : c.t === "stadium" ? ` <span class="small">(${L("γήπεδο", "stadium")})</span>` : ""}</td><td class="old">${esc(c.from)}</td><td class="arrow">→</td><td class="new">${esc(c.to)}</td><td></td>`;
-    (tr.querySelector("a") as HTMLElement).onclick = () => { if (c.who.row >= 0) go(c.who.kind === "comp" ? { kind: "comp", row: c.who.row, ck: "club" } : { kind: c.who.kind, row: c.who.row } as View); };
+    (tr.querySelector("a") as HTMLElement).onclick = () => { if (c.who.row >= 0) go(c.who.kind === "comp" ? { kind: "comp", row: c.who.row, ck: c.who.ck } : { kind: c.who.kind, row: c.who.row } as View); };
     tr.lastElementChild!.appendChild(btn(L("Επαναφορά", "Revert"), async () => { await call("revert", [c.key]); await refresh(); }, "small"));
     tb.appendChild(tr);
   }

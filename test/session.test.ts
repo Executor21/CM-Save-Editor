@@ -398,6 +398,7 @@ test("injuries: the list matches the fitness records, names are known, heal ends
   const list = s.injuryList();
   const who = list[0];
   s.apply("heal one", s.healEdits(who.row));
+  assert.deepEqual(s.changes().map((c) => c.who.row), [who.row, who.row]);   // both rows of the changes list name him
   assert.equal(s.injuryOf(who.row), null);
   assert.equal(s.injuryList().length, list.length - 1);
   assert.equal(s.person(who.row).fitness.injured, false);
