@@ -1,5 +1,11 @@
 # Changelog — CM Save Editor
 
+## 1.1
+- **New: Suspensions** (List > Suspensions, F9). Everyone who is suspended, how much is left, where it counts and why. Remove one, or all of a club or of the save. Also on a player's Playing Condition page and in Custom Command. It does what the game does when it accepts an appeal: the player can play at once. His cards stay, so the next one can bring a new suspension.
+- **Fix: Heal Injury** wrote 2 of the 4 bytes of the player's injury number (versions 0.5 to 1.0). The game put it right by itself on the next day, so saves that were healed before need nothing. Now all 4 bytes are written.
+- If the suspensions of a save cannot be read with certainty, they are not shown and not changed.
+- Tested in the game's own code (Bosman Edition 0.8.15): three saves, two of them in mid-season with 71 and 83 suspended players, loaded with all suspensions removed and all injuries healed, played on for 3 and 4 days and saved again without an error. None of the old suspensions came back. Not tested on Windows.
+
 ## 1.0
 - **Check And Fix The Save** (it was Validate): one simple window. It says in plain words what is broken, how many, and what happens to it. One button fixes everything that can be fixed, Ctrl+Z takes it back, and nothing is written until you press Save. If all is well, it says so in one line.
 - **New: broken links.** The check now goes through every link of the save (names, nations, clubs, stadiums, cities, colours, divisions, referees, awards, competition history, contracts, finances) and finds the ones that lead to something that does not exist, or to a national team where a club belongs. "Show Them" lists them; click a name to open it. Links that a record can do without are emptied. The others, such as the nation of a person, are only shown.

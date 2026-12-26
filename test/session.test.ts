@@ -402,10 +402,12 @@ test("injuries: the list matches the fitness records, names are known, heal ends
   assert.equal(s.injuryOf(who.row), null);
   assert.equal(s.injuryList().length, list.length - 1);
   assert.equal(s.person(who.row).fitness.injured, false);
-  // only injury.dat changed: 2 bytes (record +14/+15) and 1 byte (entry type)
+  // only injury.dat changed: 4 bytes (record +14 to +17, all of the s32) and 1 byte (entry type)
   const now = s.save.container.read("injury.dat");
+  const at = (s.staff.get(who.row, "id") as number) * 31 + 14;
+  assert.deepEqual([...now.subarray(at, at + 4)], [255, 255, 255, 255]);
   let diff = 0; for (let i = 0; i < now.length; i++) if (now[i] !== before[i]) diff++;
-  assert.ok(diff >= 2 && diff <= 3, `${diff} bytes changed`);
+  assert.ok(diff >= 4 && diff <= 5, `${diff} bytes changed`);
   s.undo();
   assert.ok(eq(s.save.container.read("injury.dat"), before));
   // heal everyone with the Custom Command
@@ -607,4 +609,86 @@ test("links moved by a deletion of an old Database Builder are recognised", { sk
   const v = s.validate();
   assert.deepEqual(v.shifts.map((x) => x.field), ["official.city"]);
   assert.equal(v.fixes, open().validate().fixes);
+});
+
+// ---------------------------------------------------------------- 1.1: suspensions
+import { Discipline } from "../src/core/discipline";
+
+test("suspensions: removing them writes only discipline.dat, undo brings the same bytes back, and the saved file has none", { skip }, () => {
+  for (const f of saves) {
+    const s = open(f);
+    assert.ok(s.discipline, f);
+    const before = s.save.container.read("discipline.dat").slice();
+    const list = s.suspensionList();
+    if (!list.length) continue;
+    assert.equal(s.apply("one", s.unbanEdits(list[0].row)), 1);
+    assert.deepEqual(s.suspensionsOf(list[0].row), []);
+    assert.equal(s.suspensionList().length, list.length - 1);
+    const [c] = s.changes();
+    assert.equal(c.who.row, list[0].row);
+    assert.match(c.from, /Match|Day/);
+    s.undo();
+    assert.ok(eq(s.save.container.read("discipline.dat"), before), f);
+    s.redo();
+    s.revert();
+    assert.ok(eq(s.save.container.read("discipline.dat"), before), f);
+    s.apply("all", s.bulkEdits(list.map((u) => u.row), ["unban"], false));
+    assert.deepEqual(s.suspensionList(), []);
+    const dir = tmp(), out = path.join(dir, "x.sav");
+    writeSave(s.save, out);
+    s.saved();
+    assert.equal(s.dirty, false);
+    assert.deepEqual(s.suspensionList(), []);
+    const t = open2(out);
+    assert.deepEqual(t.suspensionList(), []);
+    assert.deepEqual(partsDiffer(t.save, open(f).save), ["discipline.dat"]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** A discipline.dat of 4 people and 2 ruling bodies, with one of each case */
+function smallDiscipline(): Uint8Array {
+  const b: number[] = [];
+  const s16 = (v: number) => b.push(v & 255, (v >> 8) & 255), s32 = (v: number) => { s16(v & 0xffff); s16(v >> 16); };
+  const slot = (body: number, entry: number) => { b.push(body); s32(entry); };
+  const person = (slots: [number, number][], held = 0) => { for (let k = 0; k < 4; k++) slot(...(slots[k] ?? [255, -1])); s32(-1); s32(-1); b.push(held); };
+  const no: [number, number] = [255, -1];
+  person([no, no, no, [0, 0]]);          // 0: international ban
+  person([[9, 0]]);                      // 1: a ban of days, and one that starts later
+  person([], 1);                         // 2: on loan, his ban is held
+  person([[9, 2], no, no, [0, 1]]);      // 3: international ban, and cards without a ban
+  const entry = (staff: number, ban: number) => { s32(staff); b.push(3, 1); s16(ban); s16(7); b.push(0, 0, 0, 0); };
+  const ban = (matches: number, served: number, days: number, day: number, bodies: number[], reason: number) => { b.push(matches & 255, served); s16(days); s16(day); s16(2001); s32(0); b.push(...bodies, reason); s16(1); b.push(0); };
+  s32(2); entry(0, 0); entry(3, 3); s16(0);                          // body 0
+  s32(3); entry(1, 1); entry(2, 2); entry(3, -1);                    // body 9
+  s16(1); ban(2, 0, -1, 210, [9, 255, 255, 255], 2); s16(210); s16(2001); s32(0); s32(1); for (let i = 0; i < 80; i++) b.push(0);
+  s16(4); ban(3, 1, -1, 190, [255, 255, 255, 0], 2); ban(-1, 0, 30, 190, [9, 255, 255, 255], 3); ban(1, 0, -1, 190, [9, 255, 255, 255], 1); ban(1, 0, -1, 190, [255, 255, 255, 0], 1);
+  s16(2); s32(3); s32(5); s32(0); s32(7);                            // the index: nation 5, then nation 7
+  s16(1); s32(2); b.push(0, 9); s32(1);
+  return Uint8Array.from(b);
+}
+
+test("suspensions: later, timed, held and international bans; the parts of the others stay", () => {
+  const b = smallDiscipline(), today = { day: 200, year: 2001, leap: 0 };
+  const D = Discipline.read(b, 4)!;
+  assert.ok(D);
+  assert.deepEqual(D.suspensions(0, today), [{ matches: 2, days: null, from: null, scope: ["international"], reason: 2 }]);
+  assert.deepEqual(D.suspensions(1, today), [{ matches: null, days: 20, from: null, scope: ["domestic"], reason: 3 }, { matches: 2, days: null, from: { day: 210, year: 2001, leap: 0 }, scope: ["domestic"], reason: 2 }]);
+  assert.deepEqual(D.suspensions(1, { ...today, day: 220 }).map((x) => x.days ?? x.matches), [2]);   // the 30 days are over
+  assert.equal(D.suspensions(2, today).length, 1);
+  assert.equal(D.suspensions(3, today).length, 1);
+  assert.ok(eq(D.without([], () => []), b));
+  const nations = (s: number) => (s === 0 ? [7] : [5]);
+  const cut = [8, 112, 0, 8];                                        // an index row; a later ban; nothing; an index row
+  for (let who = 0; who < 4; who++) {
+    const out = D.without([who], nations), t = Discipline.read(out, 4)!;
+    assert.equal(b.length - out.length, cut[who]);
+    assert.ok(eq(out.subarray(0, 4 * 29), b.subarray(0, 4 * 29)));   // the slots stay
+    for (let p = 0; p < 4; p++) assert.deepEqual(t.suspensions(p, today), p === who ? [] : D.suspensions(p, today));
+  }
+  const none = Discipline.read(D.without([0, 1, 2, 3], nations), 4)!;
+  assert.deepEqual([0, 1, 2, 3].flatMap((p) => none.suspensions(p, today)), []);
+  // a part that does not end where its lists end is not touched
+  assert.equal(Discipline.read(b.subarray(0, b.length - 1), 4), null);
+  assert.equal(Discipline.read(Uint8Array.from([...b, 0]), 4), null);
 });

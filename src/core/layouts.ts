@@ -75,7 +75,7 @@ export function fitnessTable(save: SaveGame, staffRows: number): Table | null {
   const fields: Field[] = [
     { name: "fitness", offset: 8, type: "s16", size: 2, count: 1 },
     { name: "condition", offset: 10, type: "s16", size: 2, count: 1 },
-    { name: "injury", offset: 14, type: "s16", size: 2, count: 1 },
+    { name: "injury", offset: 14, type: "s32", size: 4, count: 1 },   // 4 bytes in the exe (0x62c49c, 0x62e809); 0.5 to 1.0 wrote only 2
   ];
   const L: RecordLayout = { name: "fitness", size: 31, fields, byName: new Map(fields.map((f) => [f.name, f])) };
   return new Table("fitness", L, [{ name: "injury.dat", bytes, offset: 0, rows: staffRows, onChange: () => save.container.markChanged("injury.dat") }]);

@@ -4,12 +4,13 @@
  * No Electron and no file system here, so the tests drive it directly.
  */
 import {
-  SaveGame, Table, Schema, CmDate, CMError, staffName, ratingContext, playerRating, rawForRating, ratingRange,
+  SaveGame, Table, Field, RecordLayout, Schema, CmDate, CMError, staffName, ratingContext, playerRating, rawForRating, ratingRange,
   isRelativeField, isScaled, ageOn, cmDateToYmd, ymdToCmDate, shortPosition, positionRatingsOf, POSITION_FIELDS,
   canEncodeText, compareCmDates, ratingFromRaw, sectionTable,
 } from "../cm0102-core/index";
 import { writePls, readPls, PlsPerson } from "./pls";
 import { injuryName } from "./injuryNames";
+import { Discipline, Suspension } from "./discipline";
 import { saveLinks, saveShifts, SaveLink } from "./savelinks";
 import { extend, awolTable, fitnessTable, injuryTable, INJURY_FREE, NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES } from "./layouts";
 export { NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES };
@@ -29,7 +30,7 @@ export const EURO_TIED = 0x18;
 export const AWOL_MISSED_TRAINING = 2;
 
 export type TableKey = "staff" | "player" | "non_player" | "club" | "finance" | "contract" | "prefs" | "nation" | "official"
-  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury" | "awol" | "comp_history";
+  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury" | "awol" | "comp_history" | "discipline";
 /** `clear`: the link check empties a link (value -1), also in a field that has no box in the window */
 export interface Edit { t: TableKey; row: number; field: string; index?: number; value: any; clear?: boolean }
 interface Applied { t: TableKey; row: number; field: string; index?: number; before: any; after: any }
@@ -74,6 +75,7 @@ const EDITABLE: Record<TableKey, Record<string, Rule>> = {
   injury: { type: [0, 255] },
   awol: { flags: [0, 255] },
   comp_history: {},
+  discipline: { suspensions_removed: [0, 1] },
   finance: { balance: [-2_000_000_000, 2_000_000_000], this_month_other_income: null, this_month_other_costs: null },
   contract: {
     wage: [0, 2_000_000], signing_on_fee: [0, 2_000_000_000], goal_bonus: [-1, 2_000_000], assist_bonus: [-1, 2_000_000],
@@ -122,6 +124,9 @@ export class Session {
   readonly prefs: Table | null; readonly official: Table | null; readonly stadium: Table | null; readonly clubComp: Table;
   readonly fitness: Table | null; readonly injuries: Table | null; readonly awol: Table | null;
   readonly compHistory: Table | null; readonly staffComp: Table; readonly city: Table | null; readonly colour: Table | null;
+  /** discipline.dat as in the file, and one mark for each staff id: 1 = without his bans. The part is written again from both. */
+  private bans: Discipline | null = null;
+  readonly discipline: Table | null;
   private fitnessOf = new Map<number, number>();   // staff row -> fitness record (staff id)
   /** the person of each entry of the injury list, as the save was opened (a cured injury no longer names him) */
   private readonly staffOfInjury = new Map<number, number>();
@@ -154,6 +159,7 @@ export class Session {
     this.fitness = fitnessTable(save, this.staff.length);
     this.injuries = this.fitness ? injuryTable(save, this.staff.length) : null;
     this.awol = awolTable(save, this.staff.length);
+    this.discipline = this.openDiscipline();
     this.finance = has("finance") ? save.table("finance") : null;
     this.contract = save.container.has("contract.dat") ? save.contracts() : null;
     this.clubRowsInClubDat = this.club.parts[0].rows;
@@ -198,7 +204,7 @@ export class Session {
   private tableIf(t: TableKey): Table | null {
     return { staff: this.staff, player: this.player, non_player: this.nonPlayer, club: this.club, finance: this.finance, contract: this.contract,
       prefs: this.prefs, nation: this.nation, official: this.official, stadium: this.stadium, club_comp: this.clubComp, fitness: this.fitness, injury: this.injuries, awol: this.awol,
-      staff_comp: this.staffComp, city: this.city, comp_history: this.compHistory }[t];
+      staff_comp: this.staffComp, city: this.city, comp_history: this.compHistory, discipline: this.discipline }[t];
   }
   clubName(row: number): string { return row >= 0 && row < this.club.length ? String(this.club.get(row, "name")) : ""; }
   nationName(row: number): string { return row >= 0 && row < this.nation.length ? String(this.nation.get(row, "name")) : ""; }
@@ -275,7 +281,7 @@ export class Session {
     const clubRow = s.link(r, "club", this.club);
     const natClub = s.link(r, "national_club", this.club);
     const out: any = {
-      row: r, name: this.names[r], first: this.nameOf(r, "first_name"), second: this.nameOf(r, "second_name"), common: this.nameOf(r, "common_name"),
+      row: r, id: s.get(r, "id"), name: this.names[r], first: this.nameOf(r, "first_name"), second: this.nameOf(r, "second_name"), common: this.nameOf(r, "common_name"),
       born: ymd(s.get(r, "born")), age: ageOn(s.get(r, "born"), today),
       nation: s.link(r, "nation", this.nation), nation2: s.link(r, "nation2", this.nation),
       club: clubRow >= 0 ? { row: clubRow, name: this.clubName(clubRow) } : null, clubJob: s.get(r, "club_job"),
@@ -287,8 +293,8 @@ export class Session {
       caps: s.get(r, "caps"), international_goals: s.get(r, "international_goals"),
       player: p >= 0 ? this.playerView(p) : null,
       nonPlayer: q >= 0 ? this.nonPlayerView(q) : null,
-      fitness: this.fitnessOf.has(r) ? { row: this.fitnessOf.get(r)!, fitness: this.fitness!.get(this.fitnessOf.get(r)!, "fitness"), condition: this.fitness!.get(this.fitnessOf.get(r)!, "condition"), injured: this.fitness!.get(this.fitnessOf.get(r)!, "injury") >= 0, injury: this.injuryOf(r) } : null,
-      euro: this.euroOf(r), missedTraining: this.missedTrainingOf(r),
+      fitness: this.fitnessOf.has(r) ? { row: this.fitnessOf.get(r)!, fitness: this.fitness!.get(this.fitnessOf.get(r)!, "fitness"), condition: this.fitness!.get(this.fitnessOf.get(r)!, "condition"), injured: this.injuryOf(r) !== null, injury: this.injuryOf(r) } : null,
+      suspensions: this.suspensionsOf(r), euro: this.euroOf(r), missedTraining: this.missedTrainingOf(r),
       prefs: this.prefsView(r),
       contracts: (this.contractsOf.get(r) ?? []).map((c) => this.contractView(c)),
       offers: this.offersFor(r),
@@ -435,6 +441,47 @@ export class Session {
     const inj = this.injuryOf(staffRow);
     if (!inj) return [];
     return [{ t: "fitness", row: this.fitnessOf.get(staffRow)!, field: "injury", value: -1 }, { t: "injury", row: inj.entry, field: "type", value: INJURY_FREE }];
+  }
+
+  // ---------------------------------------------------------------- suspensions
+  private openDiscipline(): Table | null {
+    const c = this.save.container, part = "discipline.dat";
+    if (!c.has(part)) return null;
+    this.bans = Discipline.read(c.read(part), this.staff.length);
+    if (!this.bans) return null;
+    const marks = new Uint8Array(this.staff.length);
+    const f: Field = { name: "suspensions_removed", offset: 0, type: "u8", size: 1, count: 1 };
+    const layout: RecordLayout = { name: "discipline", size: 1, fields: [f], byName: new Map([[f.name, f]]) };
+    const row = new Map(this.bans.people().map((id) => [id, -1]));
+    for (let r = 0; r < this.staff.length; r++) { const id = this.staff.get(r, "id"); if (row.has(id)) row.set(id, r); }
+    const nationsOf = (id: number) => { const r = row.get(id) ?? -1; return r < 0 ? [] : ["nation", "nation2"].map((k) => this.staff.link(r, k, this.nation)).filter((n) => n >= 0).map((n) => this.nation.get(n, "id") as number); };
+    const onChange = () => c.write(part, this.bans!.without([...row.keys()].filter((id) => marks[id]), nationsOf));
+    return new Table("discipline", layout, [{ name: part, bytes: marks, offset: 0, rows: marks.length, onChange }]);
+  }
+
+  /** What a person still has to serve (empty: not suspended) */
+  suspensionsOf(staffRow: number): (Suspension & { fromText?: string })[] {
+    const id = this.staff.get(staffRow, "id") as number;
+    if (!this.discipline || !(id >= 0 && id < this.discipline.length) || this.discipline.get(id, "suspensions_removed")) return [];
+    return this.bans!.suspensions(id, this.gameDate).map((x) => (x.from ? { ...x, fromText: ymd(x.from)?.text } : x));
+  }
+
+  /** Everyone who is suspended: the list of the Suspensions window (club -1: all clubs) */
+  suspensionList(club = -1): { row: number; name: string; club: string; clubRow: number; suspensions: ReturnType<Session["suspensionsOf"]> }[] {
+    if (!this.discipline) return [];
+    const ids = new Set(this.bans!.people()), out: ReturnType<Session["suspensionList"]> = [];
+    for (let r = 0; r < this.staff.length; r++) {
+      if (!ids.has(this.staff.get(r, "id"))) continue;
+      const c = this.staff.link(r, "club", this.club);
+      if (club >= 0 && c !== club) continue;
+      const suspensions = this.suspensionsOf(r);
+      if (suspensions.length) out.push({ row: r, name: this.names[r], club: this.clubName(c), clubRow: c, suspensions });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  unbanEdits(staffRow: number): Edit[] {
+    return this.suspensionsOf(staffRow).length ? [{ t: "discipline", row: this.staff.get(staffRow, "id"), field: "suspensions_removed", value: 1 }] : [];
   }
 
   // ---------------------------------------------------------------- shortlist (.pls)
@@ -1073,6 +1120,7 @@ export class Session {
           const f = this.fitnessOf.get(r)!;
           out.push({ t: "fitness", row: f, field: "fitness", value: 10000 }, { t: "fitness", row: f, field: "condition", value: 10000 });
         } else if (c === "heal") out.push(...this.healEdits(r));
+        else if (c === "unban") out.push(...this.unbanEdits(r));
         else if (c === "morale" && p >= 0) out.push({ t: "player", row: p, field: "morale", value: 20 });
         else if (c === "attr_max" || c === "attr_min" || c === "attr_random" || c === "attr_random_pa") {
           const mode = ({ attr_max: "max", attr_min: "min", attr_random: "random", attr_random_pa: "random_pa" } as const)[c];
@@ -1254,6 +1302,7 @@ export class Session {
     let s = row;
     if (t === "prefs") s = this.staffOfPrefs.get(row) ?? -1;
     if (t === "fitness") { s = -1; for (const [r, f] of this.fitnessOf) if (f === row) { s = r; break; } }
+    if (t === "discipline") { s = -1; for (let r = 0; r < this.staff.length; r++) if (this.staff.get(r, "id") === row) { s = r; break; } }
     if (t === "injury") s = this.staffOfInjury.get(row) ?? -1;
     if (t === "player") s = this.staffOfPlayer.get(row) ?? -1;
     if (t === "non_player") s = this.staffOfNonPlayer.get(row) ?? -1;
@@ -1272,6 +1321,7 @@ export class Session {
     if (field === "nation" || field === "nation2" || (t === "nation" && field === "rivals")) return this.nationName(v) || none(v);
     if ((t === "prefs" && field === "clubs") || field === "rival_clubs") return this.clubName(v) || none(v);
     if ((t === "prefs" && field === "staff") || field === "liked_staff") return this.personName(v) || none(v);
+    if (t === "discipline") return v ? "—" : this.bans!.suspensions(row, this.gameDate).map((x) => (x.matches !== null ? `${x.matches} Match${x.matches === 1 ? "" : "es"}` : `${x.days} Day${x.days === 1 ? "" : "s"}`)).join(", ");
     if (t === "injury" && field === "type") return v === INJURY_FREE ? "—" : injuryName(v);
     if (t === "fitness" && field === "injury") return v < 0 ? "—" : `#${v}`;
     if (t === "fitness") return `${(v / 100).toFixed(0)} %`;
@@ -1285,7 +1335,10 @@ export class Session {
   }
 
   /** Called after the file is written: the session's edits are now the file's own */
-  saved(): void { this.done = []; this.undone = []; }
+  saved(): void {
+    this.done = []; this.undone = [];
+    if (this.discipline) (this as { discipline: Table | null }).discipline = this.openDiscipline();
+  }
 
   /** Marks a Bosman Edition save as edited (bosman_edited.dat), when asked and only for Bosman saves */
   markIfBosman(version: string): boolean {

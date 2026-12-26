@@ -1,4 +1,4 @@
-# CM Save Editor 1.0
+# CM Save Editor 1.1
 
 Edits saved games of **Championship Manager 01/02** and **CM 01/02 Bosman Edition**. For Windows, one exe, no installation. English, with Greek in the View menu.
 
@@ -15,6 +15,7 @@ Edits saved games of **Championship Manager 01/02** and **CM 01/02 Bosman Editio
 - **Clubs, nations, referees, competitions:** money, stadium, reputation, colours, rivals and more.
 - **Many at once** (Custom Command): one command for a club, a nationality, a shortlist or everybody.
 - **Injuries:** who is injured, heal one or all. It does not create injuries.
+- **Suspensions:** who is suspended, for how long and why, remove them for one or all.
 - **Check And Fix The Save:** links to things that do not exist, people missing from their club's list, repeats. One button fixes what can be fixed.
 - **Shortlists** (.pls) as CM Scout writes them, and lists as CSV.
 
@@ -28,4 +29,4 @@ Electron and TypeScript, on the shared library cm0102-core (`src/cm0102-core`, a
 
 ## Credits
 
-The layout follows the classic save editor of Graeme Kelly. The format of the save comes from the `schema.json` of the CM 01/02 Bosman Edition (maxevans60). MIT licence. © 2026 Executor21
+The layout follows the classic save editor of Graeme Kelly. The format of the save comes from the `schema.json` of the CM 01/02 Bosman Edition (maxevans60), used with permission. How the game keeps suspensions: Bosman Edition and CM0102-Rust (Lucas Pacheco). MIT licence. © 2026 Executor21
