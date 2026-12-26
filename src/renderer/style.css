@@ -281,3 +281,15 @@ html[data-theme="light"] .modalwrap { background: rgba(240,244,250,.6); }
 .tbl a { color: var(--accent); text-decoration: none; } .tbl a:hover { text-decoration: underline; }
 
 a.link { color: var(--accent); text-decoration: none; } a.link:hover { text-decoration: underline; }
+
+/* Check And Fix The Save */
+.vrow { display: grid; grid-template-columns: 56px 1fr; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); line-height: 1.45; }
+.vrow:first-child { border-top: 0; } .vrow .hint { margin: 2px 0 0; }
+.vcount { text-align: right; font-size: 17px; color: var(--accent); }
+.validate summary { cursor: pointer; color: var(--accent); margin-top: 5px; } .vmore { margin: 4px 2px; } .vmore table { margin-top: 8px; }
+.vlist { overflow-y: auto; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.vlist .item { display: grid; grid-template-columns: 1.4fr 1fr 1.3fr; gap: 10px; padding: 4px 10px; }
+.vlist .item > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* first page of an open save */
+.start { max-width: 760px; margin: 0 auto; } .srow { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 11px 0; border-top: 1px solid var(--line); }
+.srow:first-child { border-top: 0; } .srow .hint { margin: 2px 0 0; } .srow .btn { min-width: 170px; }

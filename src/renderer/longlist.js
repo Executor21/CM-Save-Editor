@@ -101,7 +101,9 @@
       let seen = 0;
       // numbers and other narrow columns keep their width, the wide ones share what is left
       fit = () => {
-        const room = scroller.clientWidth; if (!room || room === seen) return; seen = room;
+        // a list that scrolls with the page is only as wide as the frame around it, not as the page
+        const box = t.parentElement, s = getComputedStyle(box), frame = box.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+        const room = Math.floor(Math.min(scroller.clientWidth, frame > 0 ? frame : Infinity)); if (!room || room === seen) return; seen = room;
         const wide = w.map(x => x > 90), a = w.reduce((n, x, k) => n + (wide[k] ? 0 : x), 0), b = w.reduce((n, x, k) => n + (wide[k] ? x : 0), 0);
         const share = b ? Math.max(0, room - a) / b : 0;
         heads.forEach((x, k) => { x.style.boxSizing = 'border-box'; x.style.width = (wide[k] ? Math.max(Math.min(w[k], 80), Math.floor(w[k] * share)) : Math.ceil(w[k])) + 'px'; });
@@ -144,7 +146,7 @@
     // draws as soon as the list gets a size (also when a closed part of the page opens, or the window changes)
     const ro = new ResizeObserver(() => { if (!body.isConnected) { ro.disconnect(); return; } if (fit) fit(); draw(); });
     // the table is not there yet when the rows are made before it
-    queueMicrotask(() => { ro.observe(table && body.parentElement ? body.parentElement : body); });
+    queueMicrotask(() => { ro.observe(table && body.parentElement ? body.parentElement : body); if (table && body.parentElement && body.parentElement.parentElement) ro.observe(body.parentElement.parentElement); });
     fresh.add(draw);
     return api;
   }

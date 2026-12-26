@@ -104,6 +104,10 @@ const FIELD: Record<string, Txt> = {
   rivals: ["Αντίπαλος", "Rival"], rival_clubs: ["Αντίπαλος", "Rival"], liked_staff: ["Αγαπημένο / αντιπαθές πρόσωπο", "Favourite / disliked person"],
   clubs: ["Αγαπημένος / αντιπαθής σύλλογος", "Favourite / disliked club"], staff: ["Αγαπημένο / αντιπαθές πρόσωπο", "Favourite / disliked person"], level: ["Φήμη", "Reputation"],
 };
+/** links that only the check of the save empties: their names in Unsaved Changes, by table where the field name means something else there */
+const LINK_FIELD: Record<string, string> = { "club.nation": "nation", stadium_06e: "second_stadium", comp_060: "reserve_division", national_club: "national_team", player: "player_data", non_player: "staff_data", prefs: "preferences",
+  stadium_48: "nearby_stadium", "comp_history.clubs": "winner", "non_player.staff": "preferred_player", nation2: "second_nation", "club_comp.nation": "nation", "staff_comp.nation": "nation", "city.nation": "nation",
+  stadium: "stadium", division: "division", last_division: "last_division", continent: "continent", city: "city", common_name: "common_name", comp: "competition" };
 const POS: Record<string, string> = {
   goalkeeper: "Goalkeeper", sweeper: "Sweeper", defender: "Defender", defensive_midfielder: "Defensive Midfielder", midfielder: "Midfielder",
   attacking_midfielder: "Attacking Midfielder", attacker: "Attacker", wing_back: "Wing Back", right_side: "Right Side", left_side: "Left Side", centre: "Centre", free_role: "Free Role",
@@ -118,6 +122,7 @@ const HIDDEN = new Set(["consistency", "dirtiness", "important_matches", "injury
 const CHARACTER = ["adaptability", "ambition", "determination", "loyalty", "pressure", "professionalism", "sportsmanship", "temperament"];
 const attrTitle = (f: string) => f.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ").replace("One On Ones", "One on Ones");
 const title = (f: string) => FIELD[f] ? T(FIELD[f]) : f.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ").replace("One On Ones", "One on Ones").replace("Work Rate", "Work Rate");
+const capital = (x: string) => x[0].toUpperCase() + x.slice(1);
 const tone = (v: number) => (v <= 5 ? "r1" : v <= 9 ? "r2" : v <= 13 ? "r3" : v <= 16 ? "r4" : "r5");
 
 // ---------------------------------------------------------------- inputs
@@ -503,8 +508,7 @@ async function tabsView(): Promise<HTMLElement> {
   if (S.tab === "referees") { content.appendChild(await refereesTab()); return d; }
   if (S.tab === "comps") { content.appendChild(await compsTab()); return d; }
   if (S.person < 0) {
-    content.appendChild(html(`<div class="empty">${L("Διάλεξε ένα πρόσωπο από τη λίστα αριστερά: γράψε όνομα, ή διάλεξε «Σύλλογοι» και έναν σύλλογο για το ρόστερ του.",
-      "Choose a person from the list on the left: type a name, or choose Clubs and a club for its squad.")}</div>`));
+    content.appendChild(startHere());
     return d;
   }
   const p = await call("person", S.person);
@@ -582,7 +586,7 @@ function detailsTab(p: any, who: string): HTMLElement {
   }
   cmds.append(btn(L("Export παικτών της λίστας σε CSV", "Export Player Details/Attributes to CSV"), () => exportCsv("players")),
     btn(L("Export προσωπικού της λίστας σε CSV", "Export Staff Details/Attributes to CSV"), () => exportCsv("staff")),
-    btn(L("Έλεγχος save (Validate)…", "Validate…"), () => openModal({ kind: "validate" })));
+    btn(L("Έλεγχος save…", "Check Save…"), () => openModal({ kind: "validate" })));
   const right = stack(box(L("Εντολές", "Commands"), cmds));
   if (p.player) {
     const pl = p.player, r = pl.row;
@@ -1189,7 +1193,7 @@ async function renderModal(): Promise<void> {
     else if (m.kind === "nation") { const n = await call("nation", m.row); titleText = `Edit Nation: ${n.name}`; body = editNation(n); }
     else if (m.kind === "custom") { titleText = "Custom Command"; body = await customCommand(); }
     else if (m.kind === "injuries") { titleText = L("Τραυματίες", "Injuries"); body = await injuriesView(); }
-    else { titleText = L("Έλεγχος save (Validate)", "Validate save"); body = await validateView(); }
+    else { titleText = L("Έλεγχος και διόρθωση του save", "Check And Fix The Save"); body = await validateView(); }
   } catch (e: any) { body = html(`<div class="msg bad">${esc(e.message)}</div>`); }
   if (S.modal !== m) return;   // changed while loading
   const wrap = document.createElement("div"); wrap.className = "modalwrap";
@@ -1446,44 +1450,115 @@ async function injuriesView(): Promise<HTMLElement> {
   return d;
 }
 
+// ---------------------------------------------------------------- first page of an open save
+/** What can be done and how, until a person is chosen */
+function startHere(): HTMLElement {
+  const d = document.createElement("div"); d.className = "start";
+  const item = (what: string, how: string, button: string, act: () => unknown) => {
+    const r = html(`<div class="srow"><div><b>${esc(what)}</b><div class="hint">${esc(how)}</div></div></div>`);
+    r.appendChild(btn(button, act)); return r;
+  };
+  d.append(html(`<h1>${L("Τι θέλεις να αλλάξεις;", "What Do You Want To Change?")}</h1>`), card("",
+    item(L("Έναν παίκτη ή προπονητή", "A Player Or Coach"), L("Γράψε το όνομα στη λίστα αριστερά και κάνε κλικ πάνω του.", "Type the name in the list on the left and click it."), L("Βρες πρόσωπο", "Find A Person"), () => setListMode("people", true)),
+    item(L("Έναν σύλλογο", "A Club"), L("Διάλεξε τον σύλλογο αριστερά. Το Edit Club έχει χρήματα, γήπεδο και φήμη.", "Choose the club on the left. Edit Club has its money, stadium and reputation."), L("Βρες σύλλογο", "Find A Club"), () => setListMode("clubs", true)),
+    item(L("Πολλούς μαζί", "Many At Once"), L("Διάλεξε τι θα γίνει και σε ποιους: έναν σύλλογο, μια εθνικότητα ή όλους.", "Choose what to do and to whom: a club, a nationality or everybody."), "Custom Command", () => openModal({ kind: "custom" })),
+    item(L("Τραυματίες", "Injuries"), L("Δες ποιοι είναι τραυματίες και θεράπευσέ τους.", "See who is injured and heal them."), L("Τραυματίες", "Injuries"), () => openModal({ kind: "injuries" })),
+    item(L("Έλεγχος του save", "Check The Save"), L("Βρίσκει ό,τι είναι χαλασμένο μέσα στο save και το διορθώνει με ένα κουμπί.", "Finds what is broken inside the save and fixes it with one button."), L("Έλεγχος", "Check"), () => openModal({ kind: "validate" })),
+  ), html(`<p class="hint">${L("Άλλαξε μια τιμή και πάτα Enter. Τίποτα δεν γράφεται στο αρχείο μέχρι να πατήσεις Αποθήκευση, και το παλιό save κρατιέται ως αντίγραφο. Το Ctrl+Z αναιρεί.", "Change a value and press Enter. Nothing is written to the file until you press Save, and the old save is kept as a backup. Ctrl+Z takes a change back.")}</p>`));
+  return d;
+}
+
 // ---------------------------------------------------------------- Validate
+/** The links of the save by name (the places of cm0102-core db/links.ts) */
+const LINK: Record<string, Txt> = {
+  first_name: ["μικρό όνομα", "first name"], second_name: ["επώνυμο", "second name"], common_name: ["παρατσούκλι", "common name"], nation: ["έθνος", "nation"], second_nation: ["2η εθνικότητα", "second nationality"],
+  national_team: ["εθνική ομάδα", "national team"], club: ["σύλλογος", "club"], player_data: ["στοιχεία παίκτη", "player data"], staff_data: ["στοιχεία προσωπικού", "staff data"], preferences: ["προτιμήσεις", "preferences"],
+  preferred_player: ["παίκτης που προτιμά", "preferred player"], stadium: ["γήπεδο", "stadium"], second_stadium: ["δεύτερο γήπεδο", "second stadium"], rival: ["αντίπαλος", "rival"], division: ["κατηγορία", "division"],
+  last_division: ["περσινή κατηγορία", "last division"], reserve_division: ["κατηγορία εφεδρικών", "reserve division"], colour: ["χρώμα", "colour"], favourite_staff: ["αγαπημένο πρόσωπο", "favourite person"],
+  disliked_staff: ["αντιπαθές πρόσωπο", "disliked person"], continent: ["ήπειρος", "continent"], city: ["πόλη", "city"], nearby_stadium: ["κοντινό γήπεδο", "nearby stadium"], competition: ["διοργάνωση", "competition"],
+  winner: ["νικητής", "winner"], runner_up: ["φιναλίστ", "runner-up"], third: ["τρίτος", "third place"], host: ["διοργανωτής", "host"], staff: ["πρόσωπο", "person"],
+};
+function validateLinks(list: any[]): HTMLElement {
+  const box2 = document.createElement("div"); box2.className = "vlist"; box2.style.height = `${Math.min(list.length * 30 + 2, 240)}px`;
+  const body = document.createElement("div"); box2.appendChild(body);
+  longList(body, { total: list.length, scroller: box2, row: (i) => {
+    const x = list[i], d = document.createElement("div"), what = LINK[x.place.split(".")[1]];
+    d.className = "item";
+    d.innerHTML = `<a class="link">${esc(x.who.name)}</a><span>${esc(what ? T(what) : x.place)}</span><span class="old">${x.effect === "wrong" ? L("λάθος είδος ομάδας", "wrong kind of team") : L(`#${x.value}, υπάρχουν ${x.limit}`, `#${x.value}, only ${x.limit} exist`)}</span>`;
+    const a = d.querySelector("a") as HTMLElement;
+    if (x.who.row >= 0) a.onclick = () => { closeModal(); go(x.who.kind === "comp" ? { kind: "comp", row: x.who.row, ck: x.who.ck } : { kind: x.who.kind, row: x.who.row } as View); };
+    else a.className = "";
+    return d;
+  } });
+  return box2;
+}
 async function validateView(): Promise<HTMLElement> {
   const v = await busy(L("Έλεγχος…", "Checking…"), () => call("validate"));
-  const d = document.createElement("div");
-  const line = (a: string, b: number, bad = true) => `<tr><td>${esc(a)}</td><td class="${b && bad ? "old" : ""}">${b}</td></tr>`;
-  d.appendChild(box("club.dat / nat_club.dat", html(`<table><tbody>
-    ${line(L("Σύλλογοι / εθνικές ομάδες", "Clubs / national teams"), v.clubs, false).replace(`>${v.clubs}<`, `>${v.clubs} / ${v.nationalTeams}<`)}
-    ${line(L("Άκυρα IDs προσώπων σε συλλόγους", "Invalid staff IDs in clubs"), v.clubBad)}
-    ${line(L("Διπλά πρόσωπα σε συλλόγους", "Duplicate staff in clubs"), v.clubDup)}
-    ${line(L("Άκυρα IDs σε εθνικές ομάδες", "Invalid staff IDs in national teams"), v.natBad)}
-    ${line(L("Διπλά πρόσωπα σε εθνικές ομάδες", "Duplicate staff in national teams"), v.natDup)}
-    ${line(L("Εικονικοί παίκτες του παιχνιδιού (μένουν)", "The game's virtual players (left alone)"), v.virtual, false)}
-    ${line(L("Παίκτες σε ρόστερ άλλου συλλόγου (μόνο αναφορά)", "Players in another club's squad (report only)"), v.wrongClub, false)}
-  </tbody></table>`)));
-  d.appendChild(box(L("Θέσεις ανά σύλλογο", "Places Per Club"), html(`<table><tbody>
-    ${line(L("Όρια: ρόστερ 50, προπονητές 5, scouts 7, φυσιοθεραπευτές 3, διευθυντές 3, πρόεδρος / μάνατζερ / βοηθός 1", "Limits: Squad 50, Coaches 5, Scouts 7, Physios 3, Directors 3, Chairman / Manager / Assistant 1"), 0, false).replace("<td>0</td>", "<td></td>")}
-    ${line(L("Άνθρωποι με θέση εργασίας σε σύλλογο αλλά χωρίς θέση στη λίστα του", "People with a club job but no place in the club's list"), v.noPlace)}
-    ${line(L("… διορθώνονται (υπάρχει ελεύθερη θέση)", "… fixable (a free place exists)"), v.noPlaceFixable, false)}
-    ${line(L("… η λίστα είναι γεμάτη (μόνο αναφορά)", "… the list is full (report only)"), v.noPlaceFull)}
-    ${line(L("Γεμάτες λίστες συλλόγων (πάνω από 1 θέση)", "Full club lists (more than 1 place)"), v.fullLists, false)}
-  </tbody></table>`)));
-  d.appendChild(box("Preferences.dat", html(`<table><tbody>
-    ${line(L("Εγγραφές", "Records"), v.prefs, false)}
-    ${line(L("Άκυρα IDs προσώπων", "Invalid staff IDs"), v.prefStaffBad)}
-    ${line(L("Διπλά πρόσωπα", "Duplicate staff"), v.prefStaffDup)}
-    ${line(L("Άκυρα IDs συλλόγων", "Invalid club IDs"), v.prefClubBad)}
-    ${line(L("Διπλοί σύλλογοι", "Duplicate clubs"), v.prefClubDup)}
-  </tbody></table>`)));
+  const d = document.createElement("div"); d.className = "validate";
+  const links = v.links as any[], of = (fixable: boolean, ...e: string[]) => links.filter((x) => x.fixable === fixable && e.includes(x.effect));
+  type Row = [count: number, what: string, then: string, list?: any[]];
+  const show = (r: Row[]) => r.filter((x) => x[0] > 0);
+  const boxed = of(true, "box"), kept = of(true, "kept"), ignored = of(true, "none"), needed = of(false, "box", "kept", "none"), wrong = of(false, "wrong"), unknown = of(false, "unknown");
+  const fixes = show([
+    [boxed.length, L("Πρόσωπα που δείχνουν σε στοιχεία που δεν υπάρχουν. Το παιχνίδι βγάζει μήνυμα λάθους όταν φορτώνει.", "People linked to data that does not exist. The game shows an error box when it loads."), L("Ο σύνδεσμος αδειάζει.", "The link is emptied."), boxed],
+    [kept.length, L("Σύνδεσμοι σε κάτι που δεν υπάρχει. Το παιχνίδι τους ακολουθεί: μπορεί να δείξει άσχετα πράγματα ή να κλείσει.", "Links to something that does not exist. The game follows them: it can show nonsense or close."), L("Ο σύνδεσμος αδειάζει.", "The link is emptied."), kept],
+    [ignored.length, L("Σύνδεσμοι σε κάτι που δεν υπάρχει, αλλά το παιχνίδι τους αγνοεί.", "Links to something that does not exist, but the game ignores them."), L("Ο σύνδεσμος αδειάζει.", "The link is emptied."), ignored],
+    [v.noPlaceFixable, L("Άνθρωποι που δουλεύουν σε σύλλογο αλλά λείπουν από τη λίστα του.", "People who work at a club but are missing from its list."), L("Μπαίνουν σε ελεύθερη θέση.", "They get a free place.")],
+    [v.clubBad + v.natBad, L("Άκυρες θέσεις στις λίστες των ομάδων.", "Invalid places in the lists of teams."), L("Η θέση αδειάζει.", "The place is emptied.")],
+    [v.clubDup + v.natDup, L("Το ίδιο πρόσωπο δύο φορές στην ίδια λίστα ομάδας.", "The same person twice in one list of a team."), L("Μένει μία φορά.", "One of them stays.")],
+    [v.prefStaffBad + v.prefClubBad, L("Αγαπημένα ή αντιπαθή (πρόσωπα, σύλλογοι) που δεν υπάρχουν.", "Favourites or dislikes (people, clubs) that do not exist."), L("Η θέση αδειάζει.", "The place is emptied.")],
+    [v.prefStaffDup + v.prefClubDup, L("Το ίδιο αγαπημένο ή αντιπαθές δύο φορές.", "The same favourite or dislike twice."), L("Μένει μία φορά.", "One of them stays.")],
+  ]);
+  const shifted = (v.shifts as any[]).map((s): Row => [s.moved, s.field === "official.city"
+    ? L("Πόλεις διαιτητών που έχουν μετακινηθεί σε λάθος πόλη.", "Cities of referees that moved to the wrong city.") : L("Δεύτερα γήπεδα συλλόγων που έχουν μετακινηθεί σε λάθος γήπεδο.", "Second stadiums of clubs that moved to the wrong stadium."),
+    L("Η βάση του παιχνιδιού είχε χαλάσει από διαγραφή σε παλιό CM Database Builder (έως 2.9). Δεν διορθώνεται μέσα στο save.", "The database of this game was damaged by a deletion in an old CM Database Builder (up to 2.9). It cannot be repaired inside the save.")]);
+  const reports = show([
+    [needed.length, L("Σύνδεσμοι σε κάτι που δεν υπάρχει, αλλά είναι απαραίτητοι.", "Links to something that does not exist, but that the record needs."), L("Κλικ στο όνομα και διάλεξε το σωστό, όπου υπάρχει κουτάκι.", "Click the name and choose the right one, where there is a box for it."), needed],
+    [wrong.length, L("Εθνική ομάδα στη θέση συλλόγου, ή το αντίθετο.", "A national team in the place of a club, or the other way round."), L("Το save δεν λέει ποιο είναι το σωστό.", "The save does not say which one is right."), wrong],
+    [unknown.length, L("Συμβόλαια ή οικονομικά για κάτι που δεν υπάρχει.", "Contracts or finances of something that does not exist."), L("Δεν ξέρουμε τι κάνει το παιχνίδι με αυτά, γι' αυτό δεν τα αλλάζουμε.", "We do not know what the game does with them, so they are not changed."), unknown],
+    [v.noPlaceFull, L("Άνθρωποι που λείπουν από τη λίστα του συλλόγου τους, αλλά η λίστα είναι γεμάτη.", "People missing from their club's list, but the list is full."), L("Άδειασε πρώτα μια θέση μέσα στο παιχνίδι.", "Free a place in the game first.")],
+    ...shifted,
+  ]);
+  const table = (rows: Row[]) => {
+    const t = document.createElement("div");
+    for (const [n, what, then, list] of rows) {
+      const r = html(`<div class="vrow"><b class="vcount">${n}</b><div><div>${esc(what)}</div><div class="hint">${esc(then)}</div></div></div>`);
+      if (list) {
+        const det = document.createElement("details"); det.innerHTML = `<summary>${L("Δες ποια", "Show Them")}</summary>`;
+        det.addEventListener("toggle", () => { if (det.open && det.children.length === 1) det.appendChild(validateLinks(list)); });
+        r.lastElementChild!.appendChild(det);
+      }
+      t.appendChild(r);
+    }
+    return t;
+  };
   const row = document.createElement("div"); row.className = "presets";
-  const fix = btn(v.fixes ? L(`Διόρθωση (${v.fixes} θέσεις αλλάζουν)`, `Fix (${v.fixes} slots changed)`) : L("Δεν χρειάζεται διόρθωση", "Nothing to fix"), async () => {
-    const n = await call("validateFix", L("Validate: διόρθωση", "Validate: fix"));
-    toast(L(`Διορθώθηκαν ${n} θέσεις. Αναίρεση με Ctrl+Z.`, `${n} slots fixed. Undo with Ctrl+Z.`));
+  if (v.fixes) row.append(btn(L(`Διόρθωση (${v.fixes})`, `Fix (${v.fixes})`), async () => {
+    try {
+      const n = await call("validateFix", L("Validate: διόρθωση", "Validate: fix"));
+      toast(L(`Διορθώθηκαν ${n}. Πάτα Αποθήκευση για να γραφτούν στο save. Αναίρεση με Ctrl+Z.`, `${n} fixed. Press Save to write them to the save. Undo with Ctrl+Z.`));
+    } catch (e: any) { toast(L("Η διόρθωση δεν έγινε: ", "Not fixed: ") + e.message, true); }
     await refresh();
-  }, "primary");
-  fix.disabled = !v.fixes;
-  row.append(fix, btn(L("Κλείσιμο", "Close"), closeModal));
-  d.append(row, html(`<p class="hint">${L("Η διόρθωση αδειάζει (−1) κάθε θέση με άκυρο ή διπλό ID και βάζει όποιον έχει θέση εργασίας σε σύλλογο αλλά όχι θέση στη λίστα σε μια ελεύθερη θέση της σωστής λίστας (αν η λίστα είναι γεμάτη, μόνο αναφορά: κανείς δεν βγαίνει και κανείς δεν προστίθεται πάνω από το όριο). Οι εικονικοί παίκτες (IDs μετά το τελευταίο πρόσωπο) είναι του ίδιου του παιχνιδιού για τους αγώνες και τους σβήνει μόνο του, γι' αυτό δεν πειράζονται.",
-    "Fix empties (−1) every slot with an invalid or duplicate ID, and puts each person with a club job but no place into a free place of the right list (a full list is only reported: the person is never moved out, and nobody is added beyond the limits). The virtual players (IDs past the last person) belong to the game itself for matches and it removes them itself, so they are left alone.")}</p>`));
+  }, "primary"));
+  row.append(btn(L("Κλείσιμο", "Close"), closeModal));
+  d.append(html(v.fixes
+    ? `<div class="msg warn">${L(`Βρέθηκαν <b>${v.fixes}</b> πράγματα που διορθώνονται. Πάτα <b>Διόρθωση</b> και μετά <b>Αποθήκευση</b>. Μέχρι την αποθήκευση το αρχείο δεν αλλάζει, και με Ctrl+Z τα παίρνεις πίσω.`, `Found <b>${v.fixes}</b> things that can be fixed. Press <b>Fix</b> and then <b>Save</b>. The file does not change until you save, and Ctrl+Z takes it back.`)}</div>`
+    : reports.length ? `<div class="msg ok">${L("Δεν υπάρχει κάτι που να διορθώνεται αυτόματα. Δες παρακάτω τι βρέθηκε.", "There is nothing to fix automatically. See below what was found.")}</div>`
+      : `<div class="msg ok">${L("Όλα καλά. Δεν βρέθηκε κανένα πρόβλημα στο save.", "All good. No problem was found in this save.")}</div>`), row);
+  if (fixes.length) d.append(box(L("Διορθώνονται με το κουμπί", "Fixed By The Button"), table(fixes)));
+  if (reports.length) d.append(box(L("Μόνο για να το ξέρεις", "Only For Your Information"), table(reports)));
+  const line = (a: string, b: string | number) => `<tr><td>${esc(a)}</td><td>${b}</td></tr>`;
+  const more = document.createElement("details"); more.className = "vmore";
+  more.innerHTML = `<summary>${L("Τι ελέγχθηκε", "What Was Checked")}</summary><table><tbody>
+    ${line(L("Σύλλογοι / εθνικές ομάδες", "Clubs / national teams"), `${v.clubs} / ${v.nationalTeams}`)}
+    ${line(L("Εγγραφές με αγαπημένα και αντιπαθή", "Records of favourites and dislikes"), v.prefs)}
+    ${line(L("Θέσεις ανά σύλλογο", "Places per club"), L("ρόστερ 50, προπονητές 5, scouts 7, φυσιοθεραπευτές 3, διευθυντές 3, πρόεδρος / μάνατζερ / βοηθός 1", "squad 50, coaches 5, scouts 7, physios 3, directors 3, chairman / manager / assistant 1"))}
+    ${line(L("Γεμάτες λίστες συλλόγων (φυσιολογικό)", "Full lists of clubs (normal)"), v.fullLists)}
+    ${line(L("Εικονικοί παίκτες του παιχνιδιού (φυσιολογικό, δεν πειράζονται)", "The game's own virtual players (normal, left alone)"), v.virtual)}
+    ${line(L("Παίκτες στο ρόστερ άλλου συλλόγου (συχνά φυσιολογικό)", "Players in another club's squad (often normal)"), v.wrongClub)}
+    ${line(L("Σύνδεσμοι", "Links"), L("ονόματα, έθνη, σύλλογοι, γήπεδα, πόλεις, χρώματα, διοργανώσεις, διαιτητές, βραβεία, ιστορικό διοργανώσεων, συμβόλαια, οικονομικά", "names, nations, clubs, stadiums, cities, colours, competitions, referees, awards, competition history, contracts, finances"))}
+  </tbody></table>`;
+  d.append(more);
   return d;
 }
 
@@ -1497,14 +1572,16 @@ function helpView(): HTMLElement {
     <h3>4. Άλλαξε τιμές</h3><p>Γράψε στο κουτάκι και Enter ή κλικ αλλού. Μια πορτοκαλί τελεία δείχνει ό,τι άλλαξε.</p>
     <h3>5. Πολλοί μαζί</h3><p>Custom Command (Ctrl+B): διάλεξε εντολές και σε ποιους (σύλλογος, εθνικότητα, όλο το save, ή μόνο το τρέχον πρόσωπο).</p>
     <h3>5β. Τραυματίες, shortlist</h3><p>Λίστα > Τραυματίες (F7): όλοι οι τραυματίες, Θεραπεία ενός ή όλων. Εργαλεία: άνοιγμα / αποθήκευση shortlist (.pls) και «στη shortlist» για το τρέχον πρόσωπο. Η shortlist φαίνεται αριστερά (Shortlist, F8) και το Custom Command μπορεί να τρέξει πάνω της.</p>
-    <h3>6. Αποθήκευσε</h3><p>Αποθήκευση (Ctrl+S). Μέχρι τότε το αρχείο δεν αλλάζει· το παλιό κρατιέται ως αντίγραφο. Αναίρεση: Ctrl+Z.</p>`, `
+    <h3>6. Έλεγχος του save</h3><p>Εργαλεία > Έλεγχος και διόρθωση save: βρίσκει συνδέσμους σε πρόσωπα, συλλόγους, γήπεδα κ.λπ. που δεν υπάρχουν, και ανθρώπους που λείπουν από τη λίστα του συλλόγου τους. Ένα κουμπί διορθώνει ό,τι διορθώνεται.</p>
+    <h3>7. Αποθήκευσε</h3><p>Αποθήκευση (Ctrl+S). Μέχρι τότε το αρχείο δεν αλλάζει· το παλιό κρατιέται ως αντίγραφο. Αναίρεση: Ctrl+Z.</p>`, `
     <h3>1. Open a save</h3><p>File → Open save (Ctrl+O), or drop the .sav on the window. Compressed saves open too.</p>
     <h3>2. The list on the left</h3><p><b>Players/Staff</b>: type a name and press Enter. <b>Clubs</b>: choose a club and the list shows its squad (Squad &amp; Staff List). Click a person to open them.</p>
     <h3>3. The tabs</h3><p><b>Staff Details</b>: details, nationalities, positions, commands (Edit Club, Edit Nation, copy/paste attributes, CSV). <b>Attributes 1</b>: Player (1-20 and raw, hidden ones shaded, Max All / Min All / Random CA / Random PA), Non-Player, Playing Condition. <b>Attributes 2</b>: likes / dislikes, mental. <b>Contract</b>: contract, clauses, transfer list, re-sign, Unhappiness, Loan. <b>Referees</b>, <b>Competitions</b>.</p>
     <h3>4. Change values</h3><p>Type in a box and press Enter or click elsewhere. An orange dot marks what changed.</p>
     <h3>5. Many at once</h3><p>Custom Command (Ctrl+B): choose commands and on whom (a club, a nationality, the whole save, or only the current person).</p>
     <h3>5b. Injuries, shortlist</h3><p>List > Injuries (F7): everyone injured, Heal one or all. Tools: open / save a shortlist (.pls) and "add to shortlist" for the current person. The shortlist shows on the left (Shortlist, F8) and Custom Command can run on it.</p>
-    <h3>6. Save</h3><p>Save (Ctrl+S). Until then the file does not change; the old one is kept as a backup. Undo: Ctrl+Z.</p>`)}</div>`)).outerHTML;
+    <h3>6. Check the save</h3><p>Tools > Check And Fix Save: finds links to people, clubs, stadiums and so on that do not exist, and people missing from their club's list. One button fixes what can be fixed.</p>
+    <h3>7. Save</h3><p>Save (Ctrl+S). Until then the file does not change; the old one is kept as a backup. Undo: Ctrl+Z.</p>`)}</div>`)).outerHTML;
   return d;
 }
 
@@ -1549,7 +1626,8 @@ async function changesView(): Promise<HTMLElement> {
   const tb = t.querySelector("tbody")!;
   for (const c of list) {
     const tr = document.createElement("tr");
-    const fname = POS[c.field] ?? (c.t === "player" && !FIELD[c.field] ? attrTitle(c.field) : title(c.field));
+    const lk = LINK_FIELD[`${c.t}.${c.field}`] ?? (FIELD[c.field] ? undefined : LINK_FIELD[c.field]);
+    const fname = lk ? capital(c.field === "clubs" ? L("ομάδα", "team") : T(LINK[lk])) : POS[c.field] ?? (c.t === "player" && !FIELD[c.field] ? attrTitle(c.field) : title(c.field));
     tr.innerHTML = `<td><a class="link">${esc(c.who.name)}</a></td><td>${esc(fname)}${c.index !== undefined && c.index !== null && c.index !== "" ? ` ${Number(c.index) + 1}` : ""}${c.t === "contract" ? ` <span class="small">(${L("συμβόλαιο", "contract")})</span>` : c.t === "finance" ? ` <span class="small">(${L("οικονομικά", "finances")})</span>` : c.t === "stadium" ? ` <span class="small">(${L("γήπεδο", "stadium")})</span>` : ""}</td><td class="old">${esc(c.from)}</td><td class="arrow">→</td><td class="new">${esc(c.to)}</td><td></td>`;
     (tr.querySelector("a") as HTMLElement).onclick = () => { if (c.who.row >= 0) go(c.who.kind === "comp" ? { kind: "comp", row: c.who.row, ck: c.who.ck } : { kind: c.who.kind, row: c.who.row } as View); };
     tr.lastElementChild!.appendChild(btn(L("Επαναφορά", "Revert"), async () => { await call("revert", [c.key]); await refresh(); }, "small"));

@@ -1,105 +1,31 @@
-# CM Save Editor 0.9
+# CM Save Editor 1.0
 
-Επεξεργασία saved games του **Championship Manager 01/02** και του **CM 01/02 Bosman Edition**. Windows, portable exe.
-Electron + TypeScript, πάνω στη βιβλιοθήκη cm0102-core 0.2.0 (στο `lib/cm0102-core`).
+Edits saved games of **Championship Manager 01/02** and **CM 01/02 Bosman Edition**. For Windows, one exe, no installation. English, with Greek in the View menu.
 
-## 0.5
+## How To Use It
 
-- **Θέσεις ανά σύλλογο** στο Validate (cm0102.exe, club record): ρόστερ 50, προπονητές 5, scouts 7, φυσιοθεραπευτές 3, διευθυντές 3,
-  πρόεδρος / μάνατζερ / βοηθός 1. Όποιος έχει θέση εργασίας σε σύλλογο αλλά δεν είναι στη σωστή λίστα (το «no place» που
-  μπορεί να σταματήσει το παιχνίδι) μπαίνει σε ελεύθερη θέση της λίστας· αν η λίστα είναι γεμάτη, μόνο αναφορά.
-  Οι αντιστοιχίες εργασία → λίστα ελέγχθηκαν στο 0102.sav. Ο ίδιος παίκτης δύο φορές στην ίδια λίστα αδειάζει (όπως πριν).
-  Παίκτης στο ρόστερ δύο συλλόγων: μόνο αναφορά (υπάρχουν 2 περιπτώσεις και στο αρχικό save).
-  Δοκιμασμένο σε save, όχι στο παιχνίδι.
+1. **Open a save** (Ctrl+O, or drop the .sav on the window). Compressed saves open too.
+2. **Choose what to change.** The first page shows what you can do. For a person, type the name on the left and click it.
+3. **Change a value** and press Enter. An orange dot marks what changed.
+4. **Save** (Ctrl+S). Until then the file does not change, and the old save is kept in a `backups` folder beside it. Ctrl+Z takes a change back.
 
-## 0.3.1
+## What It Does
 
-- **Register for Europe** (Custom Command «Εγγραφή ομάδας στην Ευρώπη», και «Διαγραφή ομάδας από την Ευρώπη»): στο staff record το
-  byte +0x6d (`b6d` του schema) είναι η ευρωπαϊκή εγγραφή. Από το cm0102.exe 3.9.68: `EUROPE_RULES::get_ineligibility_code` 0x5832e0
-  δίνει «μπορεί να παίξει» μόνο όταν είναι 2, ο `SQUAD_MANAGER::select_euro_registered_players` 0x85aae0 βάζει 2 στους επιλεγμένους
-  (1 / 4 = εκκρεμή σήματα που γίνονται 2 ή 0) και αγνοεί όσους έχουν τα bits 0x18 (cup-tied / δανεικοί), ενώ το
-  `process_euro_registration` 0x85a9b0 το μηδενίζει σε όλους στην αρχή κάθε σεζόν. Η εντολή βάζει 2 στους παίκτες του πεδίου
-  (όχι σε cup-tied), η διαγραφή 0. Στο Staff Details υπάρχει και το κουτάκι «Euro Registered?» για έναν παίκτη.
-  Στα saves δοκιμής (πριν την εγγραφή του Αυγούστου) είναι παντού 0.
-- **Train willing** (Custom Command «Όλοι προπονούνται πρόθυμα»): καθαρίζει το bit 1 («έχασε προπόνηση») στο byte της κατάστασης του
-  awol.dat (ένα byte ανά staff id, AWOL::has_missed_training 0x418ff0 / clear_missed_training 0x4197c0). Το bit 0 (AWOL) μένει.
-  ΠΡΟΣΟΧΗ: ο συσχετισμός με την εντολή του Kelly είναι συμπέρασμα (το κείμενο των μηνυμάτων του παιχνιδιού «indicated a willingness to
-  play for the club again» / «report for training today»), όχι δοκιμή στο παιχνίδι. Η εγγραφή στη λίστα «έχασε προπόνηση» του
-  awol.dat δεν σβήνεται (ο γραμμή 13 bytes δεν έχει επιβεβαιωμένη δομή).
+- **People:** details, nationalities, positions, CA and PA, all attributes as 1-20 (hidden ones too), contract and loan, unhappiness, likes and dislikes, fitness.
+- **Clubs, nations, referees, competitions:** money, stadium, reputation, colours, rivals and more.
+- **Many at once** (Custom Command): one command for a club, a nationality, a shortlist or everybody.
+- **Injuries:** who is injured, heal one or all. It does not create injuries.
+- **Check And Fix The Save:** links to things that do not exist, people missing from their club's list, repeats. One button fixes what can be fixed.
+- **Shortlists** (.pls) as CM Scout writes them, and lists as CSV.
 
-## 0.3.0
-
-- Πάνω στο cm0102-core 0.2.0 (αντί 0.1.1).
-- **Τραυματίες**: παράθυρο Λίστα > Τραυματίες (F7) με όλους τους τραυματίες (ανά σύλλογο), όνομα τραυματισμού, μέρες μέχρι
-  προπόνηση / πλήρη φυσική κατάσταση, Θεραπεία ενός ή όλων. Στο Playing Condition φαίνεται ο τραυματισμός και υπάρχει κουμπί
-  Θεραπεία. Custom Command «Θεραπεία τραυματισμών». Η θεραπεία κάνει τη θέση της λίστας τραυματισμών ελεύθερη (type 0xff) και
-  βάζει -1 στο record του παίκτη (όπως Injury::end_player_injury). Νέους τραυματισμούς δεν δημιουργεί.
-  Τα ονόματα: τα ids του schema.json (text_files, injuries). Ids που δεν έχουν όνομα εκεί δείχνουν «Injury N».
-- **Matches played / missed in a row** (Playing Condition): bytes +0x3f / +0x3e του κύριου συμβολαίου (από τον κώδικα
-  CONTRACT_MANAGER::update_after_match 0x4ca6d0 και τα saves). Συμπέρασμα, όχι δοκιμή στο παιχνίδι.
-- **Δυσαρέσκεια συλλόγου**: στο Edit Club, λίστα όσων έχουν ικανοποίηση < 0, παράπονα ή αίτημα μεταγραφής, και κουμπί για όλο τον σύλλογο.
-- **Shortlist (.pls)**: Εργαλεία > Άνοιγμα shortlist (.pls) (η λίστα εμφανίζεται αριστερά, Shortlist), Αποθήκευση λίστας ως .pls
-  (από ό,τι φαίνεται αριστερά), Το τρέχον πρόσωπο στη shortlist. Το Custom Command μπορεί να τρέξει στη shortlist. Το αρχείο
-  είναι byte για byte ό,τι γράφει το CM Scout (με το PLSFixer).
-
-## 0.2.2
-
-- Terminate Contract (ένας παίκτης, όλο το ρόστερ, Custom Command): λήξη την επόμενη μέρα από την ημερομηνία του save
-  και leaving on Bosman.
-- Ημερομηνίες σε τρία κουτάκια μέρα / μήνας / έτος (όχι το date picker των Windows).
-
-## 0.2.1: διάταξη σαν τους κλασικούς save editors του CM 01/02
-
-- Λίστα αριστερά (Παίκτες/προσωπικό ή Σύλλογοι → Squad & Staff List), αναζήτηση κάτω.
-- Καρτέλες: Staff Details, Attributes 1 (Player / Non-Player / Playing Condition), Attributes 2 (Preferences, mental),
-  Contract (Contract Details / Unhappiness / Loan Contract), Referees, Competitions. Edit Club / Edit Nation ως παράθυρα.
-- Custom Command (Ctrl+B) με επιλογές: μόνο πρώτη ομάδα, μόνο το τρέχον πρόσωπο, και το προσωπικό.
-- Validate (club.dat, nat_club.dat, Preferences.dat), αντιγραφή/επικόλληση attributes, export CSV.
-- Στο save, 8 attributes του προσωπικού (Coaching, Coaching GKs, Judging Ability, Judging Potential, Man Management,
-  Motivating, Physiotherapy, Tactics) είναι σε σχέση με το CA (s8), όπως 18 των παικτών (cm0102.exe 0x544410).
-
-## 0.1.1: διάταξη τύπου «κλασικού» editor
-
-- Μενού πάνω: Αρχείο, Επεξεργασία, Προβολή, Εργαλεία, Βοήθεια (με συντομεύσεις).
-- Μόνιμη λίστα αριστερά: Πρόσωπα (F2), Σύλλογοι (F3: χώρα → σύλλογος, η λίστα γεμίζει με παίκτες και προσωπικό),
-  Έθνη (F4), Διαιτητές (F5), Διοργανώσεις (F6). Έθνη, διαιτητές, διοργανώσεις: μόνο προβολή μέχρι τη Φάση 2.
-- Κουμπιά Edit Club / Edit Nation / Εθνική ομάδα πάνω από το πρόσωπο, Edit Nation στον σύλλογο.
-- Γραμμή κατάστασης κάτω με αρχείο, ημερομηνία, αλλαγές και Αποθήκευση. Βοήθεια (F1).
-
-## Τι κάνει (Φάση 1)
-
-- Ανοίγει συμπιεσμένα και μη saves, χωρίς exe του παιχνιδιού και χωρίς ρυθμίσεις (άνοιγμα, σύρσιμο στο παράθυρο, πρόσφατα).
-- Αναζήτηση παικτών, προσωπικού και συλλόγων (και εθνικών ομάδων), χωρίς τόνους, από 2 γράμματα.
-- Πρόσωπο: ημερομηνία γέννησης (η ηλικία ακολουθεί), εθνικότητες, αξία, CA/PA, φήμες, χαρακτήρας, θέσεις,
-  όλα τα attributes σε 1-20 όπως τα δείχνει το παιχνίδι και raw. Τα κρυφά φαίνονται πάντα (με πλάγια).
-- Συμβόλαιο (και δανεισμός): τύπος, μερική απασχόληση, εφεδρικοί, ημερομηνίες, μισθός, bonus, ρόλος στο ρόστερ,
-  μεταγραφική λίστα / δανεισμός / με αίτηση, Bosman, ρήτρες και ποσό.
-- Σύλλογος: όνομα, σύντομο όνομα, φήμη, ταμείο (η διαφορά γράφεται και στα λοιπά έσοδα/έξοδα του μήνα), λίστα προσώπων.
-- Λίστα αλλαγών (ήταν → γίνεται), επαναφορά μίας ή όλων, Αναίρεση/Επανάληψη (Ctrl+Z / Ctrl+Y), Ctrl+S, Ctrl+F, Ctrl+O.
-- Αποθήκευση: προσωρινό αρχείο → ξανά άνοιγμα και σύγκριση → το παλιό στο `backups/` δίπλα στο save → αντικατάσταση.
-  Αλλάζουν μόνο τα bytes των πεδίων που άλλαξαν. «Αποθήκευση ως» σε νέο αρχείο.
-- Bosman Edition: γράφει το `bosman_edited.dat` (ρύθμιση, ενεργή από προεπιλογή).
-- Ελληνικά / English.
-
-## Κανόνες που ακολουθεί
-
-- 1-20: ο κανόνας του παιχνιδιού με το CA του ίδιου του παίκτη (cm0102-core). Μια τιμή 1-20 γράφεται ως το μεσαίο raw
-  που τη δίνει. Αν μια τιμή δεν είναι εφικτή με το CA του παίκτη, δίνεται η πλησιέστερη.
-- Αλλαγή CA: από προεπιλογή αλλάζει μόνο το CA (τα 18 relative attributes αλλάζουν όπως στο παιχνίδι). Με τη ρύθμιση
-  «Κράτα τα 1-20» μετακινούνται και τα raw ώστε να φαίνονται ίδια.
-- Ο πραγματικός μισθός είναι του συμβολαίου (contract.dat). Η λήξη του κύριου συμβολαίου αλλάζει και στο staff (ήταν ίδια
-  σε όλα τα συμβόλαια των saves δοκιμής).
-- Δεν αλλάζουν ακόμη: ονόματα, σύλλογος/μεταγραφές, προσθήκη/διαγραφή προσώπων, προτιμήσεις (Φάση 2).
+Only the bytes of the fields that changed are written, and the new file is read back and compared before it takes the place of the old one.
 
 ## Build
 
-```
-npm install
-npm test            # 10 τεστ στα πραγματικά saves: CM_TEST_SAVES=<φάκελος με .sav>
-npm run typecheck
-npm start           # ανάπτυξη
-npm run package     # release/CMSaveEditor-<version>-portable.exe
-```
+`npm ci`, `npm test`, `npm start`. Windows exe: `npm run package` (x64), `npm run package32` (x32), `npm run dist:win7` (Windows 7 / 8 / 8.1). Tests need a folder with saves: `CM_TEST_SAVES=<folder>`.
 
-Άδεια: MIT (Executor21). Το `src/main/schema.json` είναι αντίγραφο του `packaging/schema.json` του CM 01/02 Bosman Edition
-(GPL-3.0), ξεχωριστό αρχείο δεδομένων. Αν δίπλα στο save υπάρχει `game/schema.json`, χρησιμοποιείται εκείνο.
+Electron and TypeScript, on the shared library cm0102-core (`src/cm0102-core`, a copy: do not edit it here). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+
+The layout follows the classic save editor of Graeme Kelly. The format of the save comes from the `schema.json` of the CM 01/02 Bosman Edition (maxevans60). MIT licence. © 2026 Executor21

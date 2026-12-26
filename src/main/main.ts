@@ -185,7 +185,7 @@ function buildMenu(): void {
     ] },
     { label: L("Ε&ργαλεία", "&Tools"), submenu: [
       item("Custom Command (πολλοί μαζί)…", "&Custom Command…", "bulk", "CmdOrCtrl+B", open),
-      item("Έλεγχος και διόρθωση save (Validate)…", "&Validate Save…", "validate", undefined, open),
+      item("Έλεγχος και διόρθωση save…", "Check And &Fix Save…", "validate", undefined, open),
       item("Export παικτών της λίστας σε CSV…", "Export List's &Players To CSV…", "csv:players", undefined, open),
       item("Export προσωπικού της λίστας σε CSV…", "Export List's &Staff To CSV…", "csv:staff", undefined, open),
       { type: "separator" },

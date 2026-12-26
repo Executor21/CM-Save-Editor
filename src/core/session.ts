@@ -10,6 +10,7 @@ import {
 } from "../cm0102-core/index";
 import { writePls, readPls, PlsPerson } from "./pls";
 import { injuryName } from "./injuryNames";
+import { saveLinks, saveShifts, SaveLink } from "./savelinks";
 import { extend, awolTable, fitnessTable, injuryTable, INJURY_FREE, NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES } from "./layouts";
 export { NP_ATTRIBUTES, NP_RELATIVE, REF_ATTRIBUTES };
 
@@ -28,8 +29,9 @@ export const EURO_TIED = 0x18;
 export const AWOL_MISSED_TRAINING = 2;
 
 export type TableKey = "staff" | "player" | "non_player" | "club" | "finance" | "contract" | "prefs" | "nation" | "official"
-  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury" | "awol";
-export interface Edit { t: TableKey; row: number; field: string; index?: number; value: any }
+  | "stadium" | "club_comp" | "fitness" | "staff_comp" | "city" | "injury" | "awol" | "comp_history";
+/** `clear`: the link check empties a link (value -1), also in a field that has no box in the window */
+export interface Edit { t: TableKey; row: number; field: string; index?: number; value: any; clear?: boolean }
 interface Applied { t: TableKey; row: number; field: string; index?: number; before: any; after: any }
 interface Batch { label: string; edits: Applied[] }
 
@@ -71,6 +73,7 @@ const EDITABLE: Record<TableKey, Record<string, Rule>> = {
   fitness: { fitness: [0, 10000], condition: [0, 10000], injury: [-1, 32767] },
   injury: { type: [0, 255] },
   awol: { flags: [0, 255] },
+  comp_history: {},
   finance: { balance: [-2_000_000_000, 2_000_000_000], this_month_other_income: null, this_month_other_costs: null },
   contract: {
     wage: [0, 2_000_000], signing_on_fee: [0, 2_000_000_000], goal_bonus: [-1, 2_000_000], assist_bonus: [-1, 2_000_000],
@@ -106,6 +109,8 @@ function norm(s: string): string {
 }
 const same = (a: any, b: any) => JSON.stringify(a, big) === JSON.stringify(b, big);
 function big(_k: string, v: any) { return typeof v === "bigint" ? v.toString() : v; }
+/** a link without a record: none, or a number past the end of its table */
+const none = (v: number) => (v >= 0 ? `#${v}` : "—");
 const num = (v: any) => (typeof v === "bigint" ? Number(v) : v);
 function ymd(d: CmDate) { const r = cmDateToYmd(d); return r ? { ...r, text: `${String(r.day).padStart(2, "0")}/${String(r.month).padStart(2, "0")}/${r.year}` } : null; }
 
@@ -116,7 +121,7 @@ export class Session {
   readonly nonPlayer: Table | null; readonly finance: Table | null; readonly contract: Table | null;
   readonly prefs: Table | null; readonly official: Table | null; readonly stadium: Table | null; readonly clubComp: Table;
   readonly fitness: Table | null; readonly injuries: Table | null; readonly awol: Table | null;
-  readonly staffComp: Table; readonly city: Table | null; readonly colour: Table | null;
+  readonly compHistory: Table | null; readonly staffComp: Table; readonly city: Table | null; readonly colour: Table | null;
   private fitnessOf = new Map<number, number>();   // staff row -> fitness record (staff id)
   /** the person of each entry of the injury list, as the save was opened (a cured injury no longer names him) */
   private readonly staffOfInjury = new Map<number, number>();
@@ -142,6 +147,7 @@ export class Session {
     this.official = has("official") ? extend(save.table("official")) : null;
     this.stadium = has("stadium") ? extend(save.table("stadium")) : null;
     this.clubComp = save.table("club_comp");
+    this.compHistory = has("comp_history") ? save.table("comp_history") : null;
     this.staffComp = extend(save.table("staff_comp"));
     this.city = has("city") ? extend(save.table("city")) : null;
     this.colour = has("colour") ? save.table("colour") : null;
@@ -185,11 +191,14 @@ export class Session {
     return r < 0 ? "" : (t.get(r, "name") as string);
   }
   private tableOf(t: TableKey): Table {
-    const x = { staff: this.staff, player: this.player, non_player: this.nonPlayer, club: this.club, finance: this.finance, contract: this.contract,
-      prefs: this.prefs, nation: this.nation, official: this.official, stadium: this.stadium, club_comp: this.clubComp, fitness: this.fitness, injury: this.injuries, awol: this.awol,
-      staff_comp: this.staffComp, city: this.city }[t];
+    const x = this.tableIf(t);
     if (!x) throw new CMError(`this save has no ${t} data`, "table");
     return x;
+  }
+  private tableIf(t: TableKey): Table | null {
+    return { staff: this.staff, player: this.player, non_player: this.nonPlayer, club: this.club, finance: this.finance, contract: this.contract,
+      prefs: this.prefs, nation: this.nation, official: this.official, stadium: this.stadium, club_comp: this.clubComp, fitness: this.fitness, injury: this.injuries, awol: this.awol,
+      staff_comp: this.staffComp, city: this.city, comp_history: this.compHistory }[t];
   }
   clubName(row: number): string { return row >= 0 && row < this.club.length ? String(this.club.get(row, "name")) : ""; }
   nationName(row: number): string { return row >= 0 && row < this.nation.length ? String(this.nation.get(row, "name")) : ""; }
@@ -781,7 +790,15 @@ export class Session {
         }
       }
     }
-    return { ...rep, ...places, fixes: edits.length, edits };
+    const links = saveLinks(this.save, (t) => this.tableIf(t)), shifts = saveShifts((t) => this.tableIf(t));
+    for (const l of links) if (l.fixable) edits.push({ t: l.t, row: l.row, field: l.field, index: l.index, value: -1, clear: true });
+    return { ...rep, ...places, links: links.map((l) => ({ ...l, who: this.linkOwner(l) })), shifts, fixes: edits.length, edits };
+  }
+
+  /** Whose link it is, for the report: the record, and where a click on it leads */
+  private linkOwner(l: SaveLink) {
+    const who = this.whoOf(l.t, l.row);
+    return { ...who, name: who.name || `#${l.row}` };
   }
 
   /**
@@ -889,6 +906,12 @@ export class Session {
   }
 
   private check(e: Edit): void {
+    if (e.clear) {
+      const t = this.tableOf(e.t);
+      if (e.value !== -1 || t.field(e.field).type !== "link") throw new CMError(`${e.t}.${e.field} is not a link to empty`, "field");
+      t.locate(e.row);
+      return;
+    }
     const rule = EDITABLE[e.t]?.[e.field];
     if (rule === undefined) throw new CMError(`${e.t}.${e.field} cannot be edited here`, "field");
     const t = this.tableOf(e.t);
@@ -918,7 +941,7 @@ export class Session {
   }
 
   private coerce(e: Edit): any {
-    const rule = EDITABLE[e.t][e.field];
+    const rule = e.clear ? null : EDITABLE[e.t][e.field];
     if (rule === "date") return ymdToCmDate(e.value.year, e.value.month, e.value.day);
     if (rule === "text") return String(e.value).trim();
     if (e.t === "finance" && e.field === "balance") return BigInt(e.value);
@@ -1218,6 +1241,10 @@ export class Session {
     if (t === "nation") return { kind: "nation", row, name: this.nationName(row) };
     if (t === "official") return { kind: "referee", row, name: this.refereeView(row).name };
     if (t === "club_comp") return { kind: "comp", ck: row < this.clubComp.parts[0].rows ? "club" : "nation", row, name: String(this.clubComp.get(row, "name")) };
+    if (t === "comp_history") {
+      const c = this.compHistory!.link(row, "comp", this.clubComp), y = new DataView(this.compHistory!.rowBytes(row).slice().buffer).getUint16(8, true);
+      return { kind: "comp", ck: c < this.clubComp.parts[0].rows ? "club" : "nation", row: c, name: `${c >= 0 ? this.clubComp.get(c, "name") : "?"}, ${y}` };
+    }
     if (t === "staff_comp") return { kind: "comp", ck: "award", row, name: String(this.staffComp.get(row, "name")) };
     if (t === "city") return { kind: "club", row: -1, name: String(this.city!.get(row, "name")) };
     if (t === "stadium") {
@@ -1237,13 +1264,18 @@ export class Session {
   private show(t: TableKey, row: number, field: string, v: any): string {
     if (v && typeof v === "object" && "leap" in v) return ymd(v)?.text ?? "";
     if (typeof v === "bigint") return v.toString();
-    if (field === "nation" || field === "nation2" || (t === "nation" && field === "rivals")) return this.nationName(v) || "—";
-    if ((t === "prefs" && field === "clubs") || field === "rival_clubs") return this.clubName(v) || "—";
-    if ((t === "prefs" && field === "staff") || field === "liked_staff") return this.personName(v) || "—";
+    const target = typeof v === "number" && v >= 0 ? this.tableOf(t).layout.byName.get(field)?.target : undefined;
+    if (target && this.save.tableNames().includes(target) && v >= this.save.table(target).length) return `#${v}`;   // past the end of its table
+    if (v === -1 && this.tableOf(t).layout.byName.get(field)?.type === "link") return "—";
+    if (target === "staff") return this.personName(v) || none(v);
+    if (target === "club") return this.clubName(v) || none(v);
+    if (field === "nation" || field === "nation2" || (t === "nation" && field === "rivals")) return this.nationName(v) || none(v);
+    if ((t === "prefs" && field === "clubs") || field === "rival_clubs") return this.clubName(v) || none(v);
+    if ((t === "prefs" && field === "staff") || field === "liked_staff") return this.personName(v) || none(v);
     if (t === "injury" && field === "type") return v === INJURY_FREE ? "—" : injuryName(v);
     if (t === "fitness" && field === "injury") return v < 0 ? "—" : `#${v}`;
     if (t === "fitness") return `${(v / 100).toFixed(0)} %`;
-    if (field === "colours") return this.colour && v >= 0 && v < this.colour.length ? String(this.colour.get(v, "name")) : "—";
+    if (field === "colours") return this.colour && v >= 0 && v < this.colour.length ? String(this.colour.get(v, "name")) : none(v);
     if (typeof v === "number" && !Number.isInteger(v)) return String(Math.round(v * 1000) / 1000);
     if (t === "player" && ATTRIBUTES.includes(field) && isRelativeField(this.save.schema, field)) {
       // the rating this byte shows with the player's current ability now

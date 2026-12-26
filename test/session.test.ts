@@ -556,3 +556,55 @@ test("the list of people is whole", { skip }, () => {
   assert.ok(a.length > 300 && a.length <= all.length);
   assert.ok(s.findPeople("an").every((h) => a.some((x) => x.row === h.row)));
 });
+
+test("links: a save of the game has none broken; broken ones are found in every kind of table, emptied, saved and undone", { skip }, () => {
+  for (const f of saves) {
+    const v = open(f).validate();
+    assert.deepEqual(v.links.filter((l) => l.effect === "box" || l.effect === "wrong" || l.effect === "unknown"), [], f);
+    assert.deepEqual(v.shifts, [], f);
+  }
+  const s = open(), first0 = s.validate();
+  if (first0.fixes) s.apply("fix", first0.edits);
+  const base = s.validate();
+  assert.equal(base.fixes, 0);
+  const nat = s.clubRowsInClubDat, hist = s.save.table("comp_history"), natHist = hist.parts[0].rows, club = s.save.table("club"), staff = s.save.table("staff"), official = s.save.table("official");
+  const p = star(s);
+  // [table, row, field, index, is it fixed]
+  const bad: [any, number, string, number | undefined, string, boolean][] = [
+    [club, 3, "stadium", undefined, "club.stadium", true], [club, nat + 2, "clubs_0b3", 1, "nat_club.rival", true], [club, 5, "staff_09b", 4, "club.disliked_staff", true],
+    [official, 7, "city", undefined, "official.city", true], [s.save.table("stadium"), 9, "stadium_48", undefined, "stadium.nearby_stadium", true], [s.save.table("nation"), 1, "rivals", 2, "nation.rival", true],
+    [hist, 4, "clubs", 1, "comp_history.runner_up", true], [hist, natHist + 1, "clubs", 2, "nat_comp_history.third", true], [s.save.table("non_player"), 0, "staff", 0, "person.preferred_player", true],
+    [staff, p, "nation2", undefined, "person.second_nation", true], [staff, p, "nation", undefined, "person.nation", false], [staff, p, "club", undefined, "person.club", false],
+    [s.save.contracts(), 0, "club", undefined, "contract.club", false],
+  ];
+  for (const [t, row, field, i] of bad) t.set(row, field, 200_000, i);
+  // people whose lists change because of the wrong club are not part of this test
+  const v = s.validate();
+  assert.deepEqual(v.links.map((l) => `${l.place} ${l.fixable}`).sort(), bad.map((b) => `${b[4]} ${b[5]}`).sort());
+  assert.ok(v.links.every((l) => l.who.name && l.value === 200_000));
+  const damaged = s.save.toBytes();
+  s.apply("fix", v.edits);
+  for (const [t, row, field, i, , fixed] of bad) assert.equal(t.get(row, field, i), fixed ? -1 : 200_000, field);
+  assert.ok(s.changes().every((c) => c.who.name));
+  assert.ok(s.changes().some((c) => c.from === "#200000" && c.to === "—"));
+  const after = s.validate();
+  assert.equal(after.fixes, 0);
+  assert.equal(after.links.length, 3);
+  const file = path.join(tmp(), "z.sav");
+  writeSave(s.save, file);
+  assert.equal(new Session(SaveGame.open(new Uint8Array(fs.readFileSync(file)), schema), file).validate().links.length, 3);
+  s.undo();
+  assert.ok(eq(s.save.toBytes(), damaged));
+  // a link can only be emptied this way, and only a link
+  assert.throws(() => s.apply("x", [{ t: "club", row: 3, field: "stadium", value: 5, clear: true }]));
+  assert.throws(() => s.apply("x", [{ t: "club", row: 3, field: "reputation", value: -1, clear: true }]));
+  assert.throws(() => s.apply("x", [{ t: "club", row: 3, field: "stadium", value: -1 }]));
+});
+
+test("links moved by a deletion of an old Database Builder are recognised", { skip }, () => {
+  const s = open(), o = s.save.table("official");
+  for (let r = 0; r < o.length; r++) { const c = o.get(r, "city") as number; if (c > 500 && c + 1 < s.city!.length) o.set(r, "city", c + 1); }
+  const v = s.validate();
+  assert.deepEqual(v.shifts.map((x) => x.field), ["official.city"]);
+  assert.equal(v.fixes, open().validate().fixes);
+});

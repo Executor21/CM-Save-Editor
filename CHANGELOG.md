@@ -1,5 +1,14 @@
 # Changelog — CM Save Editor
 
+## 1.0
+- **Check And Fix The Save** (it was Validate): one simple window. It says in plain words what is broken, how many, and what happens to it. One button fixes everything that can be fixed, Ctrl+Z takes it back, and nothing is written until you press Save. If all is well, it says so in one line.
+- **New: broken links.** The check now goes through every link of the save (names, nations, clubs, stadiums, cities, colours, divisions, referees, awards, competition history, contracts, finances) and finds the ones that lead to something that does not exist, or to a national team where a club belongs. "Show Them" lists them; click a name to open it. Links that a record can do without are emptied. The others, such as the nation of a person, are only shown.
+- It also recognises a game whose database was damaged by a deletion in CM Database Builder 2.9 or older (cities of referees, second stadiums). That cannot be repaired inside a save, so it is only reported.
+- **New first page.** After you open a save, it shows what you can change and how, with a button for each.
+- Unsaved Changes shows the name of a person or club in the lists of a club, not a number.
+- Works with saves of CM 01/02 and of the Bosman Edition. Built on cm0102-core 2.7: the list of links is the one that CM Database Tool uses.
+- Tested in the game's own code (Bosman Edition 0.8.15): a save with broken links stopped with "Database..cpp 6390" when it was loaded. After the fix it loaded, played on for 5 days and saved again. Not tested on Windows.
+
 ## 0.9
 - **Every list opens whole, with a scroll bar.** Players/Staff shows everybody in the save from A to Z as soon as it opens; typing (one letter is enough) narrows the list. Before, it was empty until two letters were typed and stopped at 300 people.
 - Clubs is not cut at 2,000 any more. The windows that choose a person or a club also show the whole list (they asked for two letters, or stopped at 400).
