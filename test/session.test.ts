@@ -218,6 +218,9 @@ test("likes, club, nation, referee, stadium, fitness, morale: saved and read bac
     { t: "nation", row: s.staff.get(r, "nation"), field: "eu", value: 2 },
     { t: "nation", row: s.staff.get(r, "nation"), field: "uefa", index: 0, value: 12.5 },
     { t: "official", row: 0, field: "refereeing", value: 20 },
+    { t: "official", row: 0, field: "important_matches", value: 11 },
+    { t: "official", row: 0, field: "pressure", value: 12 },
+    { t: "official", row: 0, field: "time_keeping", value: 13 },
     { t: "club_comp", row: 0, field: "level", value: 20 },
   ];
   if (pr) edits.push({ t: "prefs", row: pr.row, field: "clubs", index: 0, value: other }, { t: "prefs", row: pr.row, field: "staff", index: 3, value: r });
@@ -237,6 +240,8 @@ test("likes, club, nation, referee, stadium, fitness, morale: saved and read bac
   assert.equal((b.nationView(b.staff.get(r, "nation")) as any).eu, 2);
   assert.equal(b.nationView(b.staff.get(r, "nation")).uefa[0], 12.5);
   assert.equal((b.refereeView(0) as any).refereeing, 20);
+  const ob = b.save.table("official").rowBytes(0);
+  assert.deepEqual([ob[38], ob[39], ob[40], ob[42]], [11, 12, 20, 13]);
   assert.equal(b.compView(0).level, 20);
   if (pr) { assert.equal(b.person(r).prefs.clubs[0].row, other); assert.equal(b.person(r).prefs.staff[3].row, r); }
   if (st) assert.equal(b.clubView(c).stadium.capacity, 99999);

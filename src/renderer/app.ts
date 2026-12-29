@@ -84,6 +84,7 @@ async function cached(key: string, f: () => Promise<any>): Promise<any> { if (!(
 
 // ---------------------------------------------------------------- labels of fields
 const FIELD: Record<string, Txt> = {
+  time_keeping: ["Timekeeping", "Timekeeping"],
   born: ["Ημ. γέννησης", "Date of birth"], age: ["Ηλικία", "Age"], nation: ["Εθνικότητα", "Nationality"], nation2: ["2η εθνικότητα", "Second nationality"],
   value: ["Αξία", "Value"], contract_end: ["Λήξη συμβολαίου", "Contract end"],
   current_ability: ["Current Ability (CA)", "Current Ability (CA)"], potential_ability: ["Potential Ability (PA)", "Potential Ability (PA)"],
@@ -1080,8 +1081,8 @@ const NP_TITLES: Record<string, Txt> = {
   pressing: ["Pressing", "Pressing"], resources: ["Resources", "Resources"], tactics: ["Tactics", "Tactics"], youngsters: ["Working With Youngsters", "Working With Youngsters"],
 };
 const REF_TITLES: Record<string, Txt> = {
-  allowing_flow: ["Allowing Flow", "Allowing Flow"], discipline: ["Discipline", "Discipline"], unknown_38: ["Άγνωστο 38", "Unknown 38"], unknown_39: ["Άγνωστο 39", "Unknown 39"],
-  refereeing: ["Refereeing", "Refereeing"], running_line: ["Running Line", "Running Line"], unknown_42: ["Άγνωστο 42", "Unknown 42"],
+  allowing_flow: ["Allowing Flow", "Allowing Flow"], discipline: ["Discipline", "Discipline"], important_matches: ["Important Matches", "Important Matches"], pressure: ["Pressure", "Pressure"],
+  refereeing: ["Refereeing", "Refereeing"], running_line: ["Running Line", "Running Line"], time_keeping: ["Timekeeping", "Timekeeping"],
 };
 
 // ---------------------------------------------------------------- Referees (own list on the right)
@@ -1132,7 +1133,7 @@ async function refereesTab(): Promise<HTMLElement> {
         fld(L("Φήμη (0-10000)", "Reputation (0-10000)"), num(r.reputation, 0, 10000, (v) => so("reputation", v)), k("official", row, "reputation")),
       ), pre("abilities")),
       box(L("Attributes (1-20)", "Attributes (1-20)"), form(1, ...Object.keys(REF_TITLES).map((f) => fld(T(REF_TITLES[f]), num(r[f], 1, 20, (v) => so(f, v, T(REF_TITLES[f]))), k("official", row, f)))), pre("attributes"),
-        html(`<p class="hint">${L("Ονόματα κατά το Bosman Edition 0.8.9· τρία bytes δεν έχουν βρεθεί ακόμα τι κάνουν.", "Names follow Bosman Edition 0.8.9; what three of the bytes do is not known yet.")}</p>`)),
+        html(`<p class="hint">${L("Για τα Important Matches, Pressure και Timekeeping δεν έχει βρεθεί κώδικας του παιχνιδιού που να τα χρησιμοποιεί στον αγώνα.", "No code of the game has been found that uses Important Matches, Pressure and Timekeeping in a match.")}</p>`)),
       box("", all),
     );
   } else left = html(`<div class="empty">${L("Δεν υπάρχουν διαιτητές στο save.", "No referees in the save.")}</div>`);

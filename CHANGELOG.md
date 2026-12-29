@@ -1,5 +1,8 @@
 # Changelog — CM Save Editor
 
+## 1.2
+- **Referees:** the three attributes that were shown as Unknown 38, Unknown 39 and Unknown 42 have their names now: Important Matches, Pressure and Timekeeping. The values and the places in the save are the same as before.
+
 ## 1.1
 - **New: Suspensions** (List > Suspensions, F9). Everyone who is suspended, how much is left, where it counts and why. Remove one, or all of a club or of the save. Also on a player's Playing Condition page and in Custom Command. It does what the game does when it accepts an appeal: the player can play at once. His cards stay, so the next one can bring a new suspension.
 - **Fix: Heal Injury** wrote 2 of the 4 bytes of the player's injury number (versions 0.5 to 1.0). The game put it right by itself on the next day, so saves that were healed before need nothing. Now all 4 bytes are written.

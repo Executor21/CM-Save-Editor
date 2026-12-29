@@ -1,4 +1,4 @@
-# CM Save Editor 1.1
+# CM Save Editor 1.2
 
 Edits saved games of **Championship Manager 01/02** and **CM 01/02 Bosman Edition**. For Windows, one exe, no installation. English, with Greek in the View menu.
 

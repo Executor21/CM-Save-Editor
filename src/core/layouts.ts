@@ -20,8 +20,8 @@ export const NP_ATTRIBUTES = ["attacking", "business", "coaching", "coaching_gks
  */
 export const NP_RELATIVE = new Set(["coaching", "coaching_gks", "judgement", "judging_potential", "man_handling", "motivating", "physiotherapy", "tactics"]);
 
-/** Referee attributes, officials.dat +36..+42 (names per Bosman Edition 0.8.9: 40 refereeing, 41 running line) */
-export const REF_ATTRIBUTES = ["allowing_flow", "discipline", "unknown_38", "unknown_39", "refereeing", "running_line", "unknown_42"];
+/** Referee attributes, officials.dat +36..+42 (the names of OF_ATTR in cm0102-core; the match code is only known to read 36, 37, 40 and 41) */
+export const REF_ATTRIBUTES = ["allowing_flow", "discipline", "important_matches", "pressure", "refereeing", "running_line", "time_keeping"];
 
 export const EXTRAS: Record<string, Extra[]> = {
   // staff +34/+35: international caps and goals (0-255)
